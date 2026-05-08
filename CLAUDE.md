@@ -16,6 +16,38 @@ Sviluppato per conto di **Altalogik** (offerta N. 154).
 - Deploy live su Railway in **mock mode** (FORCE_MOCK_VOICE=true)
 - Dashboard, API, Worker tutti SUCCESS, healthcheck verde, DB raggiungibile
 - 13k+ LOC, 42 unit test verdi, typecheck verde su 5 pacchetti
+- Trapdoor di test attivo: `/api/dev-login` (DEV_LOGIN_ENABLED=true su `dashboard`)
+  per testare la dashboard senza fare OAuth — crea sessione Demo Admin
+
+## ⚠️ FEEDBACK UTENTE — DA AFFRONTARE SUBITO
+
+**L'utente NON gradisce il font attuale.** L'estetica corrente è "editorial italiana"
+con **Fraunces** (serif display) + **Geist** (sans UI) + **JetBrains Mono** (codici),
+su palette warm paper/ink/sun. Lui non ama il serif Fraunces — lo trova troppo
+letterario per il tono che vuole.
+
+**Cosa fare prima di qualsiasi altra cosa quando riprende il progetto:**
+
+1. Invocare la skill `frontend-design`
+2. Proporre 2-3 direzioni alternative concrete (con preview screenshot ASCII se possibile),
+   non scegliere subito. Esempi:
+   - Sans geometrico tecnico (Söhne-like, GT America, Switzer, Satoshi) — SaaS-pulito
+   - Sans umanista warm (Author, Inter Display, Cabinet Grotesk)
+   - Mono come display (JetBrains Mono display + Inter body) — look "engineering tool"
+3. Aspettare il suo OK su una direzione, poi implementare
+
+**File da toccare:**
+- `apps/dashboard/app/layout.tsx` — `next/font/google` imports + var assignments
+- `apps/dashboard/tailwind.config.ts` — `fontFamily.{display,sans,mono}` + colors
+- `apps/dashboard/app/globals.css` — CSS variables `--font-*` + `.display-num` + `.display-title`
+- `apps/dashboard/components/ui/*.tsx` — usi di `font-display`/`display-title` nei primitives
+- `apps/dashboard/components/dashboard/{sidebar,topbar}.tsx` — wordmark
+- `apps/dashboard/components/brand/wordmark.tsx`
+
+**Verifica:**
+- `pnpm build` (cold) per Next.js
+- `pnpm typecheck`
+- Smoke test in incognito → `https://dashboard-production-9163.up.railway.app/api/dev-login`
 
 ## URL live
 
@@ -237,6 +269,8 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
 
 ### Cose lasciate a iterazioni future
 
+- **Restyle UI** ⚠️ (priorità top — l'utente non gradisce il font Fraunces).
+  Vedi sezione "FEEDBACK UTENTE" all'inizio del file.
 - **Comparatore tariffario** per le bollette (Phase 4 originale, parking). Bisogna
   scegliere fonte dati (manuale curata o API tipo Confronta Bollette / Energia.it).
   Stub `SAVINGS_AVAILABLE` reminder è già pronto in `apps/worker/src/jobs/reminder-send.ts`.
@@ -245,6 +279,31 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
 - **Pagina impostazioni** (`/dashboard/settings`): gestione operatori (RBAC),
   editor no-code script, knowledge base obiezioni editabile.
 - **Endpoint GDPR**: `/api/account/export` e `/api/account/delete`. Da Phase 5+.
+- **Rimuovere `/api/dev-login`** prima del go-live al cliente reale (è una
+  trapdoor di test, vedi sezione "Trapdoor di test").
+
+## Trapdoor di test: `/api/dev-login`
+
+Endpoint **temporaneo** in `apps/dashboard/app/api/dev-login/route.ts` che:
+- crea un utente `demo@lgt-solutions.local` con role ADMIN
+- crea una nuova Session in DB
+- setta il cookie `__Secure-authjs.session-token`
+- redirect a `/dashboard`
+
+Attivato SOLO se env `DEV_LOGIN_ENABLED=true` (fail-secure: senza la var ritorna 403).
+
+**URL live**: https://dashboard-production-9163.up.railway.app/api/dev-login
+
+**Per disattivarlo**:
+```
+railway service dashboard
+railway variable set --skip-deploys "DEV_LOGIN_ENABLED=false"
+railway service dashboard && railway service redeploy
+```
+
+**Da rimuovere prima del go-live**: cancella la cartella `apps/dashboard/app/api/dev-login/`,
+rimuovi `pathname.startsWith('/api/dev-login')` da `apps/dashboard/middleware.ts`,
+rimuovi la variabile `DEV_LOGIN_ENABLED` da Railway.
 
 ## Quirks e gotchas (impara da questi)
 
@@ -289,11 +348,25 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
 
 ### Auth.js v5 setup
 
-- Split in `auth.config.ts` (Edge-safe, no Prisma) per il middleware, e `auth.ts`
-  (Node runtime, con PrismaAdapter). Senza split, il middleware Edge crasha
-  cercando di importare Prisma engines.
+- Split in `auth.config.ts` (Edge-safe, NO Prisma, NO Resend) per il middleware,
+  e `auth.ts` (Node runtime, con PrismaAdapter + Resend). Senza split, il middleware
+  Edge crasha cercando di importare Prisma engines.
+- **Resend NON va in `auth.config.ts`**: richiede l'adapter per gestire i
+  VerificationToken. Se messo nell'Edge config, ogni request middleware errore
+  con `MissingAdapter`. Va solo in `auth.ts`.
 - `/signin/page.tsx` è marked `dynamic = 'force-dynamic'` perché usa `await searchParams`
   (Next.js 15 prerender error altrimenti).
+- **Database session strategy + middleware Edge = problema**: l'Edge runtime non
+  ha accesso a Prisma per fare il lookup della Session. Auth.js fallback a JWT
+  e non riconosce il session-id UUID nel cookie → `req.auth` sempre null →
+  redirect loop a /signin. Soluzione attuale (in `middleware.ts`): facciamo solo
+  **presence check** del cookie `__Secure-authjs.session-token` /
+  `authjs.session-token`, e la validazione vera (lookup DB) avviene nei layout
+  via `auth()` Node-runtime (`apps/dashboard/app/dashboard/layout.tsx`).
+- **Redirect dietro proxy Railway**: `request.url` punta a `https://0.0.0.0:8080`
+  (IP container interno). Per redirect verso pagine pubbliche, usa
+  `process.env.PUBLIC_DASHBOARD_URL` o `process.env.AUTH_URL` come base URL,
+  vedi `apps/dashboard/app/api/dev-login/route.ts`.
 
 ## Comandi utili
 
@@ -358,19 +431,53 @@ psql "postgresql://postgres:WMCC...@turntable.proxy.rlwy.net:21766/railway"
 
 Se devi continuare il progetto:
 
-1. **Leggi questo file**, poi `docs/architecture.md` e `docs/hardening.md` se
-   serve dettaglio.
-2. Per task UI usa la skill `frontend-design:frontend-design`. La palette è in
-   `apps/dashboard/tailwind.config.ts` (brand-* + paper + ink + sun).
-3. Per modifiche allo schema DB, edita `packages/shared/prisma/schema.prisma`,
+1. **Leggi questo file** TUTTO. Poi `docs/architecture.md` e `docs/hardening.md`
+   se serve dettaglio.
+2. **Prima cosa da fare**: controlla la sezione "FEEDBACK UTENTE" in cima al file.
+   Restyle UI è in cima alla lista.
+3. Per task UI usa la skill `frontend-design:frontend-design`. La palette è in
+   `apps/dashboard/tailwind.config.ts` (brand-* + paper + ink + sun) — può
+   cambiare dopo il restyle.
+4. Per modifiche allo schema DB, edita `packages/shared/prisma/schema.prisma`,
    poi `pnpm db:generate`, poi crea una migration con `pnpm db:migrate -- --name X`.
-4. Per nuove env vars, aggiorna lo schema zod in `packages/shared/src/env.ts`
+5. Per nuove env vars, aggiorna lo schema zod in `packages/shared/src/env.ts`
    E setta la variabile su Railway (`railway variable set ...`).
-5. Per smoke test post-deploy, gli endpoint canonici:
+6. Per smoke test post-deploy, gli endpoint canonici:
    - `GET /healthz` (api) → `{"status":"ok"}`
    - `GET /readyz` (api) → `{"status":"ready","db":"ok"}`
-6. **Mai pushare a `.github/workflows/*`** finché il token gh non ha lo scope
+7. Per testare la dashboard senza fare login, usa `/api/dev-login` (vedi sezione
+   "Trapdoor di test"). In incognito è meglio per evitare cookie sporchi.
+8. **Mai pushare a `.github/workflows/*`** finché il token gh non ha lo scope
    `workflow`. Il template è in `docs/ci-workflow.yml.template`.
+
+### Workflow di deploy su Railway
+
+Tutto è già configurato. Per re-deployare dopo modifiche:
+
+```bash
+# Locale: verifica prima
+$env:Path="C:\Users\rubbi\AppData\Local\pnpm\bin;$env:Path"
+pnpm typecheck
+pnpm test
+pnpm build
+
+# Commit + push
+git add -A
+git commit -m "..."
+git push origin main
+
+# Deploy Railway (CLI già loggata su matteoferrillo@gmail.com)
+railway up --service dashboard --detach
+railway up --service api --detach
+railway up --service worker --detach
+
+# Monitor
+railway service dashboard && railway service status
+railway logs --service dashboard --lines 30 -d   # runtime logs
+railway logs --service dashboard -b              # build logs
+```
+
+I 3 service sono indipendenti. Modifica solo dashboard? `railway up --service dashboard` basta.
 
 ## Dove sta cosa quando
 
@@ -396,4 +503,35 @@ Se devi continuare il progetto:
 
 ---
 
-Ultimo aggiornamento: 2026-05-08, dopo deploy live su Railway in mock mode.
+## Storia commit (per orientarti rapidamente)
+
+13 commit su main:
+
+```
+fix(middleware): cookie-presence check (database session non Edge-compatible)
+fix(dev-login): redirect a URL pubblico (AUTH_URL) non a IP container
+fix(auth): rimuovi Resend da Edge config (richiede adapter)
+feat(dashboard): /api/dev-login endpoint per testing senza OAuth
+docs: aggiungi CLAUDE.md (handover per future sessioni)
+fix(dashboard): bind 0.0.0.0 + rispetta PORT env (Railway)
+docs(railway): aggiorna railway.json con i comandi reali (filter ...)
+fix(shared): exports puntano a dist/ per import a runtime in api/worker
+fix(deploy): bump Node engines to >=22.13 (pnpm 11 requires it)
+fix(build): emit dist correttamente + escludi test da shared build
+feat(phase-3+5): editorial dashboard UI + Vitest suite + hardening docs
+chore(phase-6): Railway deploy config + step-by-step guide
+feat(phase-4): bill parser PDF (Claude) + reminders email/SMS
+feat(phase-2): tool webhooks, do-not-call, Google Calendar worker
+feat(phase-1): voice agent core + CSV pipeline + workers
+chore: ignore tsbuildinfo + add .gitattributes for line endings
+chore: initial scaffold (Phase 0)
+```
+
+I `fix(...)` recenti sono tutti bug emersi durante il deploy Railway. Quei
+fix sono produzione-ready, non toccarli a meno che tu non abbia capito perché
+ci sono.
+
+---
+
+Ultimo aggiornamento: 2026-05-08, dopo deploy live su Railway + dev-login trapdoor.
+Prossimo Claude: leggi la sezione "FEEDBACK UTENTE" in cima e parti da lì.
