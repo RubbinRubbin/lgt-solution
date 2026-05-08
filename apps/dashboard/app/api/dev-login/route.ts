@@ -59,7 +59,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     expires,
   });
 
-  // Redirect a dashboard
-  const target = new URL('/dashboard', request.url);
+  // Redirect a dashboard usando AUTH_URL/PUBLIC_DASHBOARD_URL (pubblico) invece di
+  // request.url (che dietro proxy Railway sarebbe l'IP interno 0.0.0.0:8080)
+  const baseUrl =
+    process.env.PUBLIC_DASHBOARD_URL ?? process.env.AUTH_URL ?? request.url;
+  const target = new URL('/dashboard', baseUrl);
   return NextResponse.redirect(target);
 }
