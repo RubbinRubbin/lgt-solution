@@ -8,6 +8,7 @@ import sensible from '@fastify/sensible';
 import { healthRoutes } from './routes/health.js';
 import { twilioRoutes } from './routes/twilio.js';
 import { elevenlabsRoutes } from './routes/elevenlabs.js';
+import { internalCallsRoutes } from './routes/internal-calls.js';
 import { config } from './config.js';
 
 async function buildServer() {
@@ -54,6 +55,7 @@ async function buildServer() {
   await app.register(healthRoutes);
   await app.register(twilioRoutes, { prefix: '/webhooks/twilio' });
   await app.register(elevenlabsRoutes, { prefix: '/webhooks/elevenlabs' });
+  await app.register(internalCallsRoutes, { prefix: '/internal/calls' });
 
   return app;
 }

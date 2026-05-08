@@ -1,14 +1,14 @@
-import 'dotenv/config';
-import { Worker, type Job } from 'bullmq';
+import { Worker, Queue, type Job } from 'bullmq';
 import { Redis as IORedis } from 'ioredis';
 import pino from 'pino';
-import { loadBaseEnv } from '@lgt/shared/env';
-
-const env = loadBaseEnv();
+import { config } from './config.js';
+import { processDial, type DialJobData } from './jobs/dial.js';
+import { processBatchDial, type BatchDialJobData } from './jobs/batch-dial.js';
+import { processRecall, type RecallJobData } from './jobs/recall.js';
 
 const logger = pino({
-  level: env.NODE_ENV === 'production' ? 'info' : 'debug',
-  ...(env.NODE_ENV !== 'production' && {
+  level: config.NODE_ENV === 'production' ? 'info' : 'debug',
+  ...(config.NODE_ENV !== 'production' && {
     transport: { target: 'pino-pretty', options: { colorize: true } },
   }),
   redact: {
@@ -17,53 +17,51 @@ const logger = pino({
   },
 });
 
-const connection = new IORedis(env.REDIS_URL, {
-  maxRetriesPerRequest: null,
-});
+const connection = new IORedis(config.REDIS_URL, { maxRetriesPerRequest: null });
 
-/**
- * Code dei job (le implementazioni concrete arrivano in Fase 1/2/4):
- *  - calls.dial         → enqueue di una singola chiamata outbound
- *  - calls.recall       → re-call automatico per numeri non risposti
- *  - calls.post-process → riepilogo + persistenza dopo end-of-call
- *  - bills.parse        → estrazione campi PDF bolletta (Claude)
- *  - reminders.send     → invio sollecito email/SMS
- */
-const QUEUES = {
-  CALLS_DIAL: 'calls.dial',
-  CALLS_RECALL: 'calls.recall',
-  CALLS_POST_PROCESS: 'calls.post-process',
-  BILLS_PARSE: 'bills.parse',
-  REMINDERS_SEND: 'reminders.send',
-} as const;
+// Queues — il worker è anche producer (per accodare job derivati)
+const dialQueue = new Queue<DialJobData>('calls.dial', { connection });
+const recallQueue = new Queue<RecallJobData>('calls.recall', { connection });
+void recallQueue; // exported for future use (post-call may enqueue recall)
 
-async function processJob(job: Job): Promise<void> {
-  logger.info({ queue: job.queueName, name: job.name, id: job.id }, 'job received (stub)');
-  // TODO: dispatch per queue → handler. Implementazione concreta nelle fasi successive.
-}
+// Workers (consumer)
+const workers = [
+  new Worker<DialJobData>(
+    'calls.dial',
+    async (job: Job<DialJobData>) => processDial(job, logger),
+    { connection, concurrency: 10 },
+  ),
+  new Worker<BatchDialJobData>(
+    'calls.batch-dial',
+    async (job: Job<BatchDialJobData>) => processBatchDial(job, dialQueue, logger),
+    { connection, concurrency: 1 }, // serial per non saturare DB con SELECT enormi
+  ),
+  new Worker<RecallJobData>(
+    'calls.recall',
+    async (job: Job<RecallJobData>) => processRecall(job, dialQueue, logger),
+    { connection, concurrency: 5 },
+  ),
+];
 
-const queues = Object.values(QUEUES).map(
-  (queueName) =>
-    new Worker(queueName, processJob, {
-      connection,
-      concurrency: 5,
-    }),
-);
-
-queues.forEach((w) => {
+workers.forEach((w) => {
   w.on('failed', (job, err) => {
     logger.error({ queue: w.name, jobId: job?.id, err: err.message }, 'job failed');
   });
+  w.on('completed', (job) => {
+    logger.debug({ queue: w.name, jobId: job.id }, 'job completed');
+  });
 });
 
-logger.info({ queues: Object.values(QUEUES) }, 'worker started');
+logger.info({ queues: workers.map((w) => w.name) }, 'worker started');
 
-async function shutdown(signal: string) {
+async function shutdown(signal: string): Promise<void> {
   logger.warn({ signal }, 'shutting down workers');
-  await Promise.all(queues.map((w) => w.close()));
+  await Promise.all(workers.map((w) => w.close()));
+  await dialQueue.close();
+  await recallQueue.close();
   await connection.quit();
   process.exit(0);
 }
 
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));

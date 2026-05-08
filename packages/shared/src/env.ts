@@ -1,6 +1,15 @@
 import { z } from 'zod';
 
-const baseSchema = z.object({
+/**
+ * Env validation a 2 livelli:
+ *   - core: sempre richiesto (DB, Redis, encryption key)
+ *   - feature: opzionale → quando manca, il provider corrispondente
+ *     fallback a un mock (utile in dev senza credenziali reali).
+ *
+ * Validare e usare via getCoreEnv() / getApiEnv().
+ */
+
+const coreSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().url(),
   DIRECT_URL: z.string().url().optional(),
@@ -10,31 +19,62 @@ const baseSchema = z.object({
     .regex(/^[0-9a-fA-F]{64}$/, 'ENCRYPTION_KEY must be 32 bytes (64 hex chars)'),
 });
 
-const apiSchema = baseSchema.extend({
+const apiSchema = coreSchema.extend({
   PORT: z.coerce.number().int().positive().default(4000),
-  PUBLIC_API_URL: z.string().url(),
-  PUBLIC_DASHBOARD_URL: z.string().url(),
-  TWILIO_ACCOUNT_SID: z.string().min(1),
-  TWILIO_AUTH_TOKEN: z.string().min(1),
-  TWILIO_PHONE_NUMBER: z.string().min(1),
-  ELEVENLABS_API_KEY: z.string().min(1),
-  ELEVENLABS_AGENT_ID: z.string().min(1),
-  ELEVENLABS_VOICE_ID: z.string().min(1),
-  ANTHROPIC_API_KEY: z.string().min(1),
-  GOOGLE_CLIENT_ID: z.string().min(1),
-  GOOGLE_CLIENT_SECRET: z.string().min(1),
-  RESEND_API_KEY: z.string().min(1),
-  RESEND_FROM_EMAIL: z.string().email(),
+  PUBLIC_API_URL: z.string().url().default('http://localhost:4000'),
+  PUBLIC_DASHBOARD_URL: z.string().url().default('http://localhost:3000'),
+  // Tutto ciò che è feature: optional. Provider corrispondenti fanno fallback a mock.
+  TWILIO_ACCOUNT_SID: z.string().optional(),
+  TWILIO_AUTH_TOKEN: z.string().optional(),
+  TWILIO_PHONE_NUMBER: z.string().optional(),
+  ELEVENLABS_API_KEY: z.string().optional(),
+  ELEVENLABS_AGENT_ID: z.string().optional(),
+  ELEVENLABS_VOICE_ID: z.string().optional(),
+  ELEVENLABS_WEBHOOK_SECRET: z.string().optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  RESEND_FROM_EMAIL: z.string().email().optional(),
   SENTRY_DSN: z.string().url().optional(),
+  /** Token shared per chiamate interne worker→api (/internal/calls/*). */
+  INTERNAL_API_TOKEN: z.string().min(16).optional(),
+  /** Forza mock anche se le creds reali sono presenti (per test E2E). */
+  FORCE_MOCK_VOICE: z
+    .union([z.literal('true'), z.literal('false'), z.literal('1'), z.literal('0')])
+    .optional()
+    .transform((v) => v === 'true' || v === '1'),
 });
 
-export type BaseEnv = z.infer<typeof baseSchema>;
+export type CoreEnv = z.infer<typeof coreSchema>;
 export type ApiEnv = z.infer<typeof apiSchema>;
 
-export function loadBaseEnv(): BaseEnv {
-  return baseSchema.parse(process.env);
+let _core: CoreEnv | undefined;
+let _api: ApiEnv | undefined;
+
+export function loadBaseEnv(): CoreEnv {
+  if (!_core) _core = coreSchema.parse(process.env);
+  return _core;
 }
 
 export function loadApiEnv(): ApiEnv {
-  return apiSchema.parse(process.env);
+  if (!_api) _api = apiSchema.parse(process.env);
+  return _api;
+}
+
+/** Helper per testare se un provider è "configurato" (ha le creds richieste). */
+export function isProviderConfigured(env: ApiEnv, provider: 'twilio' | 'elevenlabs' | 'anthropic' | 'google' | 'resend'): boolean {
+  if (env.FORCE_MOCK_VOICE && (provider === 'twilio' || provider === 'elevenlabs')) return false;
+  switch (provider) {
+    case 'twilio':
+      return Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_PHONE_NUMBER);
+    case 'elevenlabs':
+      return Boolean(env.ELEVENLABS_API_KEY && env.ELEVENLABS_AGENT_ID);
+    case 'anthropic':
+      return Boolean(env.ANTHROPIC_API_KEY);
+    case 'google':
+      return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+    case 'resend':
+      return Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL);
+  }
 }
