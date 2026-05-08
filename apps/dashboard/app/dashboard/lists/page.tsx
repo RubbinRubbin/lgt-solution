@@ -1,6 +1,20 @@
 import Link from 'next/link';
+import { ArrowUpRight, Plus, Users } from 'lucide-react';
 import { prisma } from '@lgt/shared/db';
 import { auth } from '@/auth';
+import { PageHeader } from '@/components/ui/page-header';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { EmptyState } from '@/components/ui/empty-state';
+import { DataTable, Table, THead, TBody, TR, TH, TD } from '@/components/ui/table';
+
+export const metadata = { title: 'Liste contatti' };
+
+const TYPE_TONE: Record<string, 'brand' | 'sun' | 'neutral'> = {
+  REFERRAL: 'brand',
+  RIATTIVAZIONE: 'sun',
+  WIN_BACK: 'neutral',
+};
 
 const TYPE_LABEL: Record<string, string> = {
   REFERRAL: 'Referral',
@@ -20,63 +34,97 @@ export default async function ListsPage() {
   });
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-10">
-      <header className="mb-8 flex items-center justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-brand-500">Liste contatti</p>
-          <h1 className="text-2xl font-semibold text-brand-900">Le tue liste</h1>
-        </div>
-        <Link
-          href="/dashboard/lists/new"
-          className="inline-flex h-10 items-center rounded-lg bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800"
-        >
-          + Nuova lista
-        </Link>
-      </header>
+    <div className="mx-auto max-w-page px-6 py-10 md:px-10">
+      <PageHeader
+        eyebrow="Operativo · Liste"
+        title="Le tue liste contatti"
+        description="CSV importati, normalizzati in E.164 e cifrati a livello applicativo. Da qui lanci le campagne outbound."
+        actions={
+          <Link href="/dashboard/lists/new">
+            <Button variant="primary">
+              <Plus className="h-4 w-4" strokeWidth={1.75} />
+              Nuova lista
+            </Button>
+          </Link>
+        }
+      />
 
-      {lists.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-brand-300 bg-white p-10 text-center text-brand-600">
-          Ancora nessuna lista. Carica il primo CSV per iniziare.
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-2xl border border-brand-200 bg-white shadow-sm">
-          <table className="w-full text-sm">
-            <thead className="bg-brand-50 text-left text-xs uppercase tracking-wider text-brand-600">
-              <tr>
-                <th className="px-4 py-3 font-medium">Nome</th>
-                <th className="px-4 py-3 font-medium">Tipo</th>
-                <th className="px-4 py-3 font-medium">Contatti</th>
-                <th className="px-4 py-3 font-medium">Caricata il</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-brand-100">
-              {lists.map((l) => (
-                <tr key={l.id}>
-                  <td className="px-4 py-3 font-medium text-brand-900">{l.name}</td>
-                  <td className="px-4 py-3">
-                    <span className="rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-medium text-brand-700">
-                      {TYPE_LABEL[l.type] ?? l.type}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 tabular-nums text-brand-700">{l._count.contacts}</td>
-                  <td className="px-4 py-3 text-brand-700">
-                    {l.createdAt.toLocaleDateString('it-IT')}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <Link
-                      href={`/dashboard/lists/${l.id}`}
-                      className="text-sm font-medium text-brand-700 hover:underline"
-                    >
-                      Apri →
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </main>
+      <section className="mt-10">
+        {lists.length === 0 ? (
+          <EmptyState
+            icon={<Users className="h-6 w-6" strokeWidth={1.5} />}
+            title="Ancora nessuna lista"
+            description="Carica il primo CSV con nome, cognome, telefono e referente per iniziare."
+            action={
+              <Link href="/dashboard/lists/new">
+                <Button variant="primary">
+                  Carica CSV
+                  <ArrowUpRight className="h-4 w-4" strokeWidth={1.75} />
+                </Button>
+              </Link>
+            }
+          />
+        ) : (
+          <DataTable>
+            <Table>
+              <THead>
+                <TR>
+                  <TH>Nome lista</TH>
+                  <TH>Tipo</TH>
+                  <TH className="text-right">Contatti</TH>
+                  <TH>Caricata</TH>
+                  <TH className="w-12" />
+                </TR>
+              </THead>
+              <TBody>
+                {lists.map((l) => (
+                  <TR key={l.id}>
+                    <TD>
+                      <Link
+                        href={`/dashboard/lists/${l.id}`}
+                        className="text-[14.5px] font-medium text-ink-700 hover:text-ink-800"
+                      >
+                        {l.name}
+                      </Link>
+                      {l.description && (
+                        <p className="mt-0.5 text-[12px] text-ink-400 line-clamp-1">
+                          {l.description}
+                        </p>
+                      )}
+                    </TD>
+                    <TD>
+                      <Badge tone={TYPE_TONE[l.type] ?? 'neutral'}>
+                        {TYPE_LABEL[l.type] ?? l.type}
+                      </Badge>
+                    </TD>
+                    <TD className="text-right tabular-nums">
+                      <span className="display-num text-[18px] text-ink-700">
+                        {l._count.contacts}
+                      </span>
+                    </TD>
+                    <TD className="text-ink-400">
+                      {l.createdAt.toLocaleDateString('it-IT', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </TD>
+                    <TD className="text-right">
+                      <Link
+                        href={`/dashboard/lists/${l.id}`}
+                        aria-label="Apri lista"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-300 hover:bg-paper-200/60 hover:text-ink-700"
+                      >
+                        <ArrowUpRight className="h-4 w-4" strokeWidth={1.75} />
+                      </Link>
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          </DataTable>
+        )}
+      </section>
+    </div>
   );
 }

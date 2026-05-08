@@ -1,5 +1,10 @@
-import { auth } from '@/auth';
+import NextAuth from 'next-auth';
 import { NextResponse } from 'next/server';
+import authConfig from './auth.config';
+
+// Middleware usa solo la config Edge-safe (no Prisma), così evita
+// di portare il client Prisma nell'Edge Runtime.
+const { auth } = NextAuth(authConfig);
 
 export default auth((req) => {
   const { pathname } = req.nextUrl;

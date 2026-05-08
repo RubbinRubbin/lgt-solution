@@ -7,6 +7,16 @@ const nextConfig = {
   experimental: {
     serverActions: { bodySizeLimit: '5mb' }, // CSV upload via server action
   },
+  // I file in @lgt/shared usano gli import con suffix .js (NodeNext-style).
+  // Webpack di default non li risolve ai .ts: questo alias mappa .js → [.js, .ts].
+  webpack: (config) => {
+    config.resolve.extensionAlias = {
+      '.js': ['.js', '.ts'],
+      '.jsx': ['.jsx', '.tsx'],
+      '.mjs': ['.mjs', '.mts'],
+    };
+    return config;
+  },
   async headers() {
     return [
       {

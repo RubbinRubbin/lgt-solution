@@ -1,23 +1,31 @@
 import Link from 'next/link';
+import { ArrowUpRight, Plus, Receipt } from 'lucide-react';
 import { prisma } from '@lgt/shared/db';
 import { auth } from '@/auth';
+import { PageHeader } from '@/components/ui/page-header';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { EmptyState } from '@/components/ui/empty-state';
+import { DataTable, Table, THead, TBody, TR, TH, TD } from '@/components/ui/table';
+
+export const metadata = { title: 'Bollette' };
 
 const STATUS_LABEL: Record<string, string> = {
-  UPLOADED: 'Caricata',
+  UPLOADED: 'In coda',
   PARSED: 'Estratta',
   REVIEWED: 'Verificata',
-  SAVINGS_FOUND: 'Risparmio',
-  NO_SAVINGS: 'OK',
+  SAVINGS_FOUND: 'Risparmio rilevato',
+  NO_SAVINGS: 'OK · ottimizzata',
   ARCHIVED: 'Archiviata',
 };
 
-const STATUS_COLOR: Record<string, string> = {
-  UPLOADED: 'bg-yellow-100 text-yellow-800',
-  PARSED: 'bg-blue-100 text-blue-800',
-  REVIEWED: 'bg-green-100 text-green-800',
-  SAVINGS_FOUND: 'bg-emerald-100 text-emerald-800',
-  NO_SAVINGS: 'bg-brand-100 text-brand-700',
-  ARCHIVED: 'bg-gray-100 text-gray-700',
+const STATUS_TONE: Record<string, 'sun' | 'brand' | 'success' | 'neutral'> = {
+  UPLOADED: 'sun',
+  PARSED: 'brand',
+  REVIEWED: 'success',
+  SAVINGS_FOUND: 'success',
+  NO_SAVINGS: 'neutral',
+  ARCHIVED: 'neutral',
 };
 
 const fmtCents = (c: number | null) =>
@@ -32,79 +40,117 @@ export default async function BillsPage() {
   const bills = await prisma.bill.findMany({
     orderBy: { createdAt: 'desc' },
     take: 100,
-    include: {
-      _count: { select: { reminders: true } },
-    },
+    include: { _count: { select: { reminders: true } } },
   });
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-10">
-      <header className="mb-8 flex items-center justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-brand-500">Bollette</p>
-          <h1 className="text-2xl font-semibold text-brand-900">Bollette caricate</h1>
-        </div>
-        <Link
-          href="/dashboard/bills/new"
-          className="inline-flex h-10 items-center rounded-lg bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800"
-        >
-          + Carica bolletta
-        </Link>
-      </header>
+    <div className="mx-auto max-w-page px-6 py-10 md:px-10">
+      <PageHeader
+        eyebrow="Operativo · Bollette"
+        title={
+          <>
+            Bollette <span className="italic text-ink-500">analizzate</span>
+          </>
+        }
+        description="PDF caricati, parsing AI con Claude, anomalie tariffarie evidenziate, solleciti automatici email + SMS programmati su scadenza."
+        actions={
+          <Link href="/dashboard/bills/new">
+            <Button variant="primary">
+              <Plus className="h-4 w-4" strokeWidth={1.75} />
+              Carica bolletta
+            </Button>
+          </Link>
+        }
+      />
 
-      {bills.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-brand-300 bg-white p-10 text-center text-brand-600">
-          Ancora nessuna bolletta caricata.
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-2xl border border-brand-200 bg-white shadow-sm">
-          <table className="w-full text-sm">
-            <thead className="bg-brand-50 text-left text-xs uppercase tracking-wider text-brand-600">
-              <tr>
-                <th className="px-4 py-3 font-medium">Fornitore</th>
-                <th className="px-4 py-3 font-medium">Tipo</th>
-                <th className="px-4 py-3 font-medium">Importo</th>
-                <th className="px-4 py-3 font-medium">Scadenza</th>
-                <th className="px-4 py-3 font-medium">Stato</th>
-                <th className="px-4 py-3 font-medium">Solleciti</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-brand-100">
-              {bills.map((b) => (
-                <tr key={b.id}>
-                  <td className="px-4 py-3 font-medium text-brand-900">{b.supplier ?? '—'}</td>
-                  <td className="px-4 py-3 text-brand-700">{b.serviceType ?? '—'}</td>
-                  <td className="px-4 py-3 tabular-nums text-brand-900">
-                    {fmtCents(b.amountCents)}
-                  </td>
-                  <td className="px-4 py-3 text-brand-700">
-                    {b.dueDate ? b.dueDate.toLocaleDateString('it-IT') : '—'}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                        STATUS_COLOR[b.status] ?? 'bg-gray-100 text-gray-700'
-                      }`}
-                    >
-                      {STATUS_LABEL[b.status] ?? b.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 tabular-nums text-brand-700">{b._count.reminders}</td>
-                  <td className="px-4 py-3 text-right">
-                    <Link
-                      href={`/dashboard/bills/${b.id}`}
-                      className="text-sm font-medium text-brand-700 hover:underline"
-                    >
-                      Apri →
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </main>
+      <section className="mt-10">
+        {bills.length === 0 ? (
+          <EmptyState
+            icon={<Receipt className="h-6 w-6" strokeWidth={1.5} />}
+            title="Nessuna bolletta caricata"
+            description="Carica il primo PDF: Claude estrae fornitore, importo, scadenza, codici POD/PDR e anomalie."
+            action={
+              <Link href="/dashboard/bills/new">
+                <Button variant="primary">
+                  Carica PDF
+                  <ArrowUpRight className="h-4 w-4" strokeWidth={1.75} />
+                </Button>
+              </Link>
+            }
+          />
+        ) : (
+          <DataTable>
+            <Table>
+              <THead>
+                <TR>
+                  <TH>Fornitore</TH>
+                  <TH>Tipo</TH>
+                  <TH className="text-right">Importo</TH>
+                  <TH>Scadenza</TH>
+                  <TH>Stato</TH>
+                  <TH className="text-right">Solleciti</TH>
+                  <TH className="w-12" />
+                </TR>
+              </THead>
+              <TBody>
+                {bills.map((b) => (
+                  <TR key={b.id}>
+                    <TD>
+                      <Link
+                        href={`/dashboard/bills/${b.id}`}
+                        className="text-[14.5px] font-medium text-ink-700 hover:text-ink-800"
+                      >
+                        {b.supplier ?? <span className="text-ink-400 italic">in elaborazione…</span>}
+                      </Link>
+                      {b.podPdr && (
+                        <p className="mt-0.5 font-mono text-[11px] text-ink-400">
+                          {b.podPdr}
+                        </p>
+                      )}
+                    </TD>
+                    <TD>
+                      <span className="font-mono text-[12px] uppercase tracking-[0.06em] text-ink-500">
+                        {b.serviceType ?? '—'}
+                      </span>
+                    </TD>
+                    <TD className="text-right">
+                      <span className="display-num text-[18px] text-ink-700">
+                        {fmtCents(b.amountCents)}
+                      </span>
+                    </TD>
+                    <TD className="text-ink-500">
+                      {b.dueDate
+                        ? b.dueDate.toLocaleDateString('it-IT', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })
+                        : '—'}
+                    </TD>
+                    <TD>
+                      <Badge tone={STATUS_TONE[b.status] ?? 'neutral'}>
+                        {STATUS_LABEL[b.status] ?? b.status}
+                      </Badge>
+                    </TD>
+                    <TD className="text-right tabular-nums text-ink-700">
+                      {b._count.reminders}
+                    </TD>
+                    <TD className="text-right">
+                      <Link
+                        href={`/dashboard/bills/${b.id}`}
+                        aria-label="Apri bolletta"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-300 hover:bg-paper-200/60 hover:text-ink-700"
+                      >
+                        <ArrowUpRight className="h-4 w-4" strokeWidth={1.75} />
+                      </Link>
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          </DataTable>
+        )}
+      </section>
+    </div>
   );
 }

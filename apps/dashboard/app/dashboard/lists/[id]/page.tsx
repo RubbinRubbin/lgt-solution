@@ -1,14 +1,29 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
+import { ArrowLeft, PhoneOutgoing, Users } from 'lucide-react';
 import { prisma } from '@lgt/shared/db';
 import { dispatchListAction } from '@/actions/lists';
 import { auth } from '@/auth';
 import { hasRole } from '@/lib/rbac';
+import { PageHeader } from '@/components/ui/page-header';
+import { Stat } from '@/components/ui/stat';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { EmptyState } from '@/components/ui/empty-state';
+import { DataTable, Table, THead, TBody, TR, TH, TD } from '@/components/ui/table';
 
 const TYPE_LABEL: Record<string, string> = {
   REFERRAL: 'Referral',
   RIATTIVAZIONE: 'Riattivazione',
   WIN_BACK: 'Win-back',
+};
+
+const TYPE_TONE: Record<string, 'brand' | 'sun' | 'neutral'> = {
+  REFERRAL: 'brand',
+  RIATTIVAZIONE: 'sun',
+  WIN_BACK: 'neutral',
 };
 
 export default async function ListDetailPage({
@@ -35,87 +50,156 @@ export default async function ListDetailPage({
   });
   if (!list) notFound();
 
-  const totalCalls = await prisma.call.count({
-    where: { contact: { listId: list.id } },
-  });
+  const [totalCalls, dncCount] = await Promise.all([
+    prisma.call.count({ where: { contact: { listId: list.id } } }),
+    prisma.contact.count({ where: { listId: list.id, doNotCall: true } }),
+  ]);
 
   const isAdmin = hasRole(session.user.role, 'ADMIN');
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-10">
-      <div className="mb-6">
-        <Link
-          href="/dashboard/lists"
-          className="text-sm text-brand-600 hover:text-brand-800 hover:underline"
-        >
-          ← Tutte le liste
-        </Link>
-      </div>
+    <div className="mx-auto max-w-page px-6 py-10 md:px-10">
+      <Link
+        href="/dashboard/lists"
+        className="mb-6 inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-eyebrow text-ink-400 hover:text-ink-700"
+      >
+        <ArrowLeft className="h-3 w-3" strokeWidth={2} />
+        Tutte le liste
+      </Link>
 
-      <header className="mb-8 flex items-end justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-brand-500">Lista contatti</p>
-          <h1 className="text-2xl font-semibold text-brand-900">{list.name}</h1>
-          <p className="mt-1 text-sm text-brand-700">
-            <span className="rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-medium text-brand-700">
+      <PageHeader
+        eyebrow={
+          <span className="inline-flex items-center gap-2.5">
+            <Badge tone={TYPE_TONE[list.type] ?? 'neutral'}>
               {TYPE_LABEL[list.type] ?? list.type}
+            </Badge>
+            <span className="font-mono text-[11px] uppercase tracking-eyebrow text-ink-400">
+              Caricata{' '}
+              {list.createdAt.toLocaleDateString('it-IT', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              })}
             </span>
-            <span className="ml-3 text-brand-600">{list._count.contacts} contatti</span>
-            <span className="ml-3 text-brand-600">{totalCalls} chiamate</span>
-          </p>
-        </div>
-
-        {isAdmin && (
-          <form action={dispatchListAction} className="flex items-center gap-2">
-            <input type="hidden" name="listId" value={list.id} />
-            <input
-              name="callsPerMinute"
-              type="number"
-              min={1}
-              max={120}
-              defaultValue={30}
-              className="h-10 w-24 rounded-lg border border-brand-300 bg-white px-3 text-sm tabular-nums focus:border-brand-500 focus:outline-none"
-            />
-            <span className="text-sm text-brand-600">chiamate/min</span>
-            <button
-              type="submit"
-              className="ml-2 rounded-lg bg-brand-700 px-5 py-2 text-sm font-medium text-white hover:bg-brand-800"
+          </span>
+        }
+        title={list.name}
+        description={list.description ?? undefined}
+        actions={
+          isAdmin && (
+            <form
+              action={dispatchListAction}
+              className="flex items-center gap-2 rounded-2xl border border-ink-100 bg-paper-50 p-2 pl-4"
             >
-              Lancia campagna
-            </button>
-          </form>
-        )}
-      </header>
+              <input type="hidden" name="listId" value={list.id} />
+              <div>
+                <Label
+                  htmlFor="callsPerMinute"
+                  className="mb-0 inline-block normal-case tracking-normal text-[10px]"
+                >
+                  Cadenza
+                </Label>
+                <Input
+                  id="callsPerMinute"
+                  name="callsPerMinute"
+                  type="number"
+                  min={1}
+                  max={120}
+                  defaultValue={30}
+                  className="h-9 w-16 px-2 text-center"
+                />
+              </div>
+              <span className="text-[12px] text-ink-400">/ min</span>
+              <Button type="submit" variant="primary" size="sm" className="ml-2">
+                <PhoneOutgoing className="h-4 w-4" strokeWidth={1.75} />
+                Lancia campagna
+              </Button>
+            </form>
+          )
+        }
+      />
 
-      <div className="overflow-hidden rounded-2xl border border-brand-200 bg-white shadow-sm">
-        <table className="w-full text-sm">
-          <thead className="bg-brand-50 text-left text-xs uppercase tracking-wider text-brand-600">
-            <tr>
-              <th className="px-4 py-3 font-medium">Nome</th>
-              <th className="px-4 py-3 font-medium">Referente</th>
-              <th className="px-4 py-3 font-medium">Chiamate</th>
-              <th className="px-4 py-3 font-medium">Caricato il</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-brand-100">
-            {list.contacts.map((c) => (
-              <tr key={c.id}>
-                <td className="px-4 py-3 font-medium text-brand-900">
-                  {c.firstName} {c.lastName ?? ''}
-                </td>
-                <td className="px-4 py-3 text-brand-700">{c.referrerName ?? '—'}</td>
-                <td className="px-4 py-3 tabular-nums text-brand-700">{c._count.calls}</td>
-                <td className="px-4 py-3 text-brand-700">
-                  {c.createdAt.toLocaleDateString('it-IT')}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {list.contacts.length === 0 && (
-          <div className="p-10 text-center text-brand-600">Nessun contatto in questa lista.</div>
+      {/* Sintesi metrics */}
+      <section className="mt-10 grid gap-4 md:grid-cols-3">
+        <Stat label="Contatti totali" value={list._count.contacts} />
+        <Stat
+          label="Chiamate effettuate"
+          value={totalCalls}
+          caption={
+            list._count.contacts === 0
+              ? '—'
+              : `${Math.round((totalCalls / list._count.contacts) * 100)}% copertura`
+          }
+        />
+        <Stat
+          label="Opt-out (DNC)"
+          value={dncCount}
+          caption="Contatti rispettati GDPR"
+        />
+      </section>
+
+      {/* Contacts table */}
+      <section className="mt-12">
+        <header className="mb-5 flex items-baseline justify-between">
+          <h2 className="display-title text-2xl text-ink-700">Contatti</h2>
+          <span className="font-mono text-[11px] uppercase tracking-eyebrow text-ink-400">
+            Mostro i 100 più recenti
+          </span>
+        </header>
+
+        {list.contacts.length === 0 ? (
+          <EmptyState
+            icon={<Users className="h-6 w-6" strokeWidth={1.5} />}
+            title="Nessun contatto"
+            description="Questa lista è vuota. Carica un CSV per popolarla."
+          />
+        ) : (
+          <DataTable>
+            <Table>
+              <THead>
+                <TR>
+                  <TH>Nome</TH>
+                  <TH>Referente</TH>
+                  <TH className="text-right">Chiamate</TH>
+                  <TH>Stato</TH>
+                  <TH>Caricato</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {list.contacts.map((c) => (
+                  <TR key={c.id}>
+                    <TD>
+                      <span className="text-[14px] font-medium text-ink-700">
+                        {c.firstName}
+                        {c.lastName && (
+                          <span className="text-ink-500"> {c.lastName}</span>
+                        )}
+                      </span>
+                    </TD>
+                    <TD className="text-ink-500">{c.referrerName ?? '—'}</TD>
+                    <TD className="text-right tabular-nums text-ink-700">
+                      {c._count.calls}
+                    </TD>
+                    <TD>
+                      {c.doNotCall ? (
+                        <Badge tone="danger">DNC</Badge>
+                      ) : (
+                        <Badge tone="success">Attivo</Badge>
+                      )}
+                    </TD>
+                    <TD className="font-mono text-[12px] text-ink-400">
+                      {c.createdAt.toLocaleDateString('it-IT', {
+                        day: '2-digit',
+                        month: '2-digit',
+                      })}
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          </DataTable>
         )}
-      </div>
-    </main>
+      </section>
+    </div>
   );
 }

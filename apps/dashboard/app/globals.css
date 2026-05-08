@@ -2,12 +2,117 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-    'Helvetica Neue', Arial, sans-serif;
+@layer base {
+  :root {
+    --font-display: 'Fraunces', ui-serif, Georgia, serif;
+    --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-paper text-ink-700 antialiased;
+    font-feature-settings: 'ss01', 'cv11', 'cv02';
+  }
+
+  /* Tabular numerics ovunque c'è un numero in display */
+  .tabular,
+  .tabular-nums,
+  td,
+  th {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Selection con accento sun, non default browser */
+  ::selection {
+    background: theme('colors.sun.200');
+    color: theme('colors.ink.800');
+  }
+
+  /* Focus rings sobri ma visibili (a11y) */
+  :focus-visible {
+    outline: 2px solid theme('colors.brand.500');
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* Scrollbar minimale */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: theme('colors.ink.200');
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: theme('colors.ink.300');
+  }
 }
 
-html,
-body {
-  height: 100%;
+@layer components {
+  /* Eyebrow: piccolo label uppercase tracked che precede i titoli */
+  .eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-eyebrow text-ink-400;
+  }
+
+  /* Hairline divider — più raffinato di border standard */
+  .hairline {
+    @apply border-0 border-t border-ink-100;
+  }
+
+  /* Numeri da quotidiano: serif grandi con feature opentype */
+  .display-num {
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: 'ss01';
+    letter-spacing: -0.02em;
+    line-height: 0.95;
+  }
+
+  /* Editorial title: serif, italic optional, peso 400 */
+  .display-title {
+    font-family: var(--font-display);
+    font-feature-settings: 'ss01';
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+  }
+
+  /* Surface paper-on-paper: subtle layering */
+  .surface {
+    @apply bg-paper-50 border border-ink-100;
+  }
+  .surface-flat {
+    @apply bg-paper border-b border-ink-100;
+  }
+
+  /* Sezione editoriale: titolo eyebrow + display title + opt subtitle */
+  .section-header {
+    @apply mb-8 flex flex-col gap-2;
+  }
+}
+
+/* Texture grain sottilissima per profondità del background */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image: theme('backgroundImage.grain');
+  opacity: 0.5;
+  pointer-events: none;
+  z-index: 0;
+  mix-blend-mode: multiply;
+}
+
+/* Z-index per stacking context — il contenuto sopra il grain */
+body > * {
+  position: relative;
+  z-index: 1;
 }
