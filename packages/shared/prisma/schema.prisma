@@ -126,6 +126,12 @@ model Contact {
   // Referente che ha segnalato (per script dinamico: "mi ha dato il tuo numero Luigi…")
   referrerName  String?
 
+  // Do-not-call flag: set quando il cliente chiede di non essere richiamato.
+  // batch-dial e recall workers ignorano questi contatti.
+  doNotCall     Boolean     @default(false)
+  dncReason     String?
+  dncAt         DateTime?
+
   // metadata libero (CSV columns extra)
   metadata      Json?
 
@@ -136,6 +142,7 @@ model Contact {
 
   @@index([listId])
   @@index([phoneHash])
+  @@index([doNotCall])
 }
 
 // ----- Domain: chiamate ----------------------------------------------------

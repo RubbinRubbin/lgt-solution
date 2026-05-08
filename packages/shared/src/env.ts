@@ -39,6 +39,8 @@ const apiSchema = coreSchema.extend({
   SENTRY_DSN: z.string().url().optional(),
   /** Token shared per chiamate interne worker→api (/internal/calls/*). */
   INTERNAL_API_TOKEN: z.string().min(16).optional(),
+  /** Numero operatore default cui trasferire le chiamate "lead caldo". E.164. */
+  DEFAULT_OPERATOR_PHONE: z.string().optional(),
   /** Forza mock anche se le creds reali sono presenti (per test E2E). */
   FORCE_MOCK_VOICE: z
     .union([z.literal('true'), z.literal('false'), z.literal('1'), z.literal('0')])

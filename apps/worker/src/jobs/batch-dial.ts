@@ -26,7 +26,11 @@ export async function processBatchDial(
 
   const list = await prisma.contactList.findUnique({
     where: { id: listId },
-    include: { contacts: true },
+    include: {
+      contacts: {
+        where: { doNotCall: false }, // GDPR: skip contatti che hanno chiesto opt-out
+      },
+    },
   });
   if (!list) throw new Error(`list not found: ${listId}`);
 

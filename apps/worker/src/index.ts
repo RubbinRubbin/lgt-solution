@@ -5,6 +5,10 @@ import { config } from './config.js';
 import { processDial, type DialJobData } from './jobs/dial.js';
 import { processBatchDial, type BatchDialJobData } from './jobs/batch-dial.js';
 import { processRecall, type RecallJobData } from './jobs/recall.js';
+import {
+  processCalendarCreateEvent,
+  type CalendarCreateEventJobData,
+} from './jobs/calendar-create-event.js';
 
 const logger = pino({
   level: config.NODE_ENV === 'production' ? 'info' : 'debug',
@@ -40,6 +44,11 @@ const workers = [
     'calls.recall',
     async (job: Job<RecallJobData>) => processRecall(job, dialQueue, logger),
     { connection, concurrency: 5 },
+  ),
+  new Worker<CalendarCreateEventJobData>(
+    'calendar.create-event',
+    async (job: Job<CalendarCreateEventJobData>) => processCalendarCreateEvent(job, logger),
+    { connection, concurrency: 3 },
   ),
 ];
 

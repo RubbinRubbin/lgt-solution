@@ -3,7 +3,13 @@ import type { FastifyPluginAsync } from 'fastify';
 import { prisma } from '@lgt/shared/db';
 import { config } from '../config.js';
 import { summarizeCall, type RawTranscriptTurn } from '../voice/post-call-summary.js';
-import { getQueue, QUEUE_NAMES, type CalendarCreateEventJobData } from '../queue.js';
+import { getVoiceProvider } from '../voice/index.js';
+import {
+  getQueue,
+  QUEUE_NAMES,
+  type CalendarCreateEventJobData,
+  type CallRecallJobData,
+} from '../queue.js';
 
 /**
  * Webhook ElevenLabs Conversational Agents.
@@ -128,10 +134,15 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
     // 2. Genera summary con Claude (se ANTHROPIC_API_KEY è configurato)
     if (config.ANTHROPIC_API_KEY && turns.length > 0) {
       try {
+        const callWithList = await prisma.call.findUnique({
+          where: { id: call.id },
+          include: { contact: { include: { list: true } } },
+        });
+        const scriptType = callWithList?.contact.list.type ?? 'REFERRAL';
         const summary = await summarizeCall(
           {
             transcript: turns,
-            scriptType: 'REFERRAL', // TODO: persisteremo lo scriptType su Call quando lo iniziamo
+            scriptType,
             callerName: call.contact.firstName,
           },
           config.ANTHROPIC_API_KEY,
@@ -195,23 +206,77 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
 
     if (!internalCallId) return { ok: false, hint: 'missing internalCallId' };
 
-    switch (payload.tool_name) {
-      case 'mark_do_not_call':
-        // TODO: aggiungere flag su Contact + creare AuditLog (Phase 2)
-        return { ok: true };
+    const call = await prisma.call.findUnique({
+      where: { id: internalCallId },
+      include: { contact: true },
+    });
+    if (!call) return { ok: false, hint: 'call not found' };
 
-      case 'request_callback':
-        // TODO: enqueue recall a orario richiesto (Phase 2)
+    switch (payload.tool_name) {
+      case 'mark_do_not_call': {
+        const reason =
+          (payload.parameters.reason as string | undefined) ?? 'Richiesta dal cliente';
+        await prisma.contact.update({
+          where: { id: call.contactId },
+          data: { doNotCall: true, dncReason: reason, dncAt: new Date() },
+        });
+        await prisma.auditLog.create({
+          data: {
+            action: 'contact.do_not_call',
+            entity: 'Contact',
+            entityId: call.contactId,
+            payload: { reason, source: 'voice_agent_tool', conversation: payload.conversation_id },
+          },
+        });
         return { ok: true };
+      }
+
+      case 'request_callback': {
+        // Il cliente ha chiesto un richiamo: parametro `at` ISO 8601, oppure mancante (default: domani)
+        const at = payload.parameters.at as string | undefined;
+        const callbackAt = at ? new Date(at) : new Date(Date.now() + 24 * 3_600_000);
+        const queue = getQueue(QUEUE_NAMES.CALLS_RECALL, config.REDIS_URL);
+        const data: CallRecallJobData = { internalCallId: call.id };
+        await queue.add('recall', data, {
+          delay: Math.max(0, callbackAt.getTime() - Date.now()),
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 5_000 },
+        });
+        await prisma.call.update({
+          where: { id: call.id },
+          data: { outcome: 'INTERESTED_CALLBACK' },
+        });
+        return { ok: true, callbackAt };
+      }
 
       case 'book_appointment':
-        // L'appuntamento viene creato dal /post-call sulla base del summary,
-        // qui lo logghiamo solo. ElevenLabs ci darà conferma vocale al cliente.
+        // L'Appointment viene creato in /post-call dal summary strutturato.
+        // Qui logghiamo solo per analytics: ElevenLabs ha già confermato vocalmente.
         return { ok: true };
 
-      case 'transfer_to_human':
-        // TODO: chiamare voiceProvider.transferToHuman (Phase 2)
+      case 'transfer_to_human': {
+        if (!config.DEFAULT_OPERATOR_PHONE) {
+          app.log.warn('transfer_to_human richiesto ma DEFAULT_OPERATOR_PHONE non configurato');
+          return { ok: false, hint: 'no operator phone configured' };
+        }
+        if (!call.twilioCallSid) {
+          return { ok: false, hint: 'call has no twilioCallSid yet' };
+        }
+        const provider = getVoiceProvider(config, app.log);
+        await provider.transferToHuman({
+          twilioCallSid: call.twilioCallSid,
+          operatorE164: config.DEFAULT_OPERATOR_PHONE,
+        });
+        await prisma.call.update({
+          where: { id: call.id },
+          data: {
+            transferredAt: new Date(),
+            status: 'TRANSFERRED',
+            outcome: 'TRANSFERRED_TO_HUMAN',
+          },
+        });
         return { ok: true };
+      }
 
       default:
         return { ok: false, hint: 'unknown tool' };

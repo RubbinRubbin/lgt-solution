@@ -7,8 +7,11 @@ const schema = z.object({
   REDIS_URL: z.string().url(),
   PUBLIC_API_URL: z.string().url().default('http://localhost:4000'),
   INTERNAL_API_TOKEN: z.string().min(16),
-  /** Numero E.164 dell'operatore umano cui trasferire (Phase 2 lo legge dal DB). */
+  /** Numero E.164 dell'operatore umano cui trasferire. */
   DEFAULT_OPERATOR_PHONE: z.string().optional(),
+  /** OAuth Google per Calendar API (token utilizza refresh_token salvato in Account). */
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
 });
 
 export const config = schema.parse(process.env);
