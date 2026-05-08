@@ -9,6 +9,11 @@ import {
   processCalendarCreateEvent,
   type CalendarCreateEventJobData,
 } from './jobs/calendar-create-event.js';
+import { processBillParse, type BillParseJobData } from './jobs/bill-parse.js';
+import {
+  processReminderSend,
+  type ReminderSendJobData,
+} from './jobs/reminder-send.js';
 
 const logger = pino({
   level: config.NODE_ENV === 'production' ? 'info' : 'debug',
@@ -26,6 +31,7 @@ const connection = new IORedis(config.REDIS_URL, { maxRetriesPerRequest: null })
 // Queues — il worker è anche producer (per accodare job derivati)
 const dialQueue = new Queue<DialJobData>('calls.dial', { connection });
 const recallQueue = new Queue<RecallJobData>('calls.recall', { connection });
+const reminderQueue = new Queue<ReminderSendJobData>('reminders.send', { connection });
 void recallQueue; // exported for future use (post-call may enqueue recall)
 
 // Workers (consumer)
@@ -49,6 +55,28 @@ const workers = [
     'calendar.create-event',
     async (job: Job<CalendarCreateEventJobData>) => processCalendarCreateEvent(job, logger),
     { connection, concurrency: 3 },
+  ),
+  new Worker<BillParseJobData>(
+    'bills.parse',
+    async (job: Job<BillParseJobData>) =>
+      processBillParse(job, reminderQueue, logger, config.ANTHROPIC_API_KEY),
+    { connection, concurrency: 3 },
+  ),
+  new Worker<ReminderSendJobData>(
+    'reminders.send',
+    async (job: Job<ReminderSendJobData>) =>
+      processReminderSend(
+        job,
+        {
+          resendApiKey: config.RESEND_API_KEY,
+          resendFromEmail: config.RESEND_FROM_EMAIL,
+          twilioAccountSid: config.TWILIO_ACCOUNT_SID,
+          twilioAuthToken: config.TWILIO_AUTH_TOKEN,
+          twilioPhoneNumber: config.TWILIO_PHONE_NUMBER,
+        },
+        logger,
+      ),
+    { connection, concurrency: 5 },
   ),
 ];
 

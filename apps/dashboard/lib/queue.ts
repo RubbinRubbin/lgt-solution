@@ -53,3 +53,16 @@ export async function enqueueBatchDial(data: BatchDialJobData): Promise<string> 
   });
   return job.id ?? '';
 }
+
+export interface BillParseJobData {
+  billId: string;
+}
+
+export async function enqueueBillParse(data: BillParseJobData): Promise<string> {
+  const job = await getQueue(QUEUE_NAMES.BILLS_PARSE).add('parse', data, {
+    attempts: 3,
+    backoff: { type: 'exponential', delay: 10_000 },
+    removeOnComplete: { age: 7 * 86_400 },
+  });
+  return job.id ?? '';
+}

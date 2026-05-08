@@ -14,7 +14,8 @@
     "./phone": "./src/phone.ts",
     "./csv-parser": "./src/csv-parser.ts",
     "./schemas": "./src/schemas/index.ts",
-    "./scripts": "./src/scripts/index.ts"
+    "./scripts": "./src/scripts/index.ts",
+    "./storage": "./src/storage.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
