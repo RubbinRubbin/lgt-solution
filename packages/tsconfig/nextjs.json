@@ -13,6 +13,7 @@
     "declaration": false,
     "declarationMap": false,
     "plugins": [{ "name": "next" }],
-    "incremental": true
+    "incremental": true,
+    "tsBuildInfoFile": ".next/cache/tsbuildinfo"
   }
 }
