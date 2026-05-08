@@ -1,10 +1,13 @@
 import type { NextAuthConfig } from 'next-auth';
 import Google from 'next-auth/providers/google';
-import Resend from 'next-auth/providers/resend';
 
 /**
- * Config Edge-safe (niente Prisma) — usata da middleware.ts.
- * `auth.ts` estende questa config aggiungendo PrismaAdapter (Node runtime).
+ * Config Edge-safe (niente Prisma, niente provider DB-dependent come Resend) —
+ * usata da middleware.ts che gira nell'Edge runtime.
+ *
+ * `auth.ts` estende questa config aggiungendo:
+ *   - PrismaAdapter (richiede Node runtime)
+ *   - Resend provider (richiede adapter per token verification)
  */
 export default {
   trustHost: true,
@@ -20,9 +23,6 @@ export default {
           prompt: 'consent',
         },
       },
-    }),
-    Resend({
-      from: process.env.RESEND_FROM_EMAIL ?? 'noreply@lgt.example.com',
     }),
   ],
   pages: {
