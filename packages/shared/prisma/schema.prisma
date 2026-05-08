@@ -1,0 +1,350 @@
+// =====================================================
+// LGT Solutions — Prisma schema
+// Postgres
+// =====================================================
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DIRECT_URL")
+  extensions = [pgcrypto]
+}
+
+// ----- Auth.js (NextAuth v5) -----------------------------------------------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  role          UserRole  @default(VIEWER)
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+
+  // ownership / audit
+  uploadedLists  ContactList[] @relation("ListUploader")
+  handledCalls   Call[]        @relation("HandledByOperator")
+  auditLogs      AuditLog[]
+}
+
+enum UserRole {
+  ADMIN
+  OPERATORE
+  VIEWER
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ----- Domain: contatti & liste --------------------------------------------
+
+enum ListType {
+  REFERRAL
+  RIATTIVAZIONE
+  WIN_BACK
+}
+
+model ContactList {
+  id          String    @id @default(cuid())
+  name        String
+  type        ListType
+  description String?
+  uploaderId  String
+  uploader    User      @relation("ListUploader", fields: [uploaderId], references: [id])
+  createdAt   DateTime  @default(now())
+  archivedAt  DateTime?
+
+  contacts    Contact[]
+
+  @@index([uploaderId])
+  @@index([type])
+}
+
+// PII (phone, email, taxCode) crittografati a livello applicativo (cifrario AEAD)
+// I campi *Hash sono SHA-256 deterministico per lookup/dedup
+model Contact {
+  id            String      @id @default(cuid())
+  listId        String
+  list          ContactList @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+  firstName     String
+  lastName      String?
+
+  // PII (encrypted at app level)
+  phoneEnc      String
+  phoneHash     String
+  emailEnc      String?
+  emailHash     String?
+  taxCodeEnc    String?
+
+  // Referente che ha segnalato (per script dinamico: "mi ha dato il tuo numero Luigi…")
+  referrerName  String?
+
+  // metadata libero (CSV columns extra)
+  metadata      Json?
+
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  calls         Call[]
+
+  @@index([listId])
+  @@index([phoneHash])
+}
+
+// ----- Domain: chiamate ----------------------------------------------------
+
+enum CallStatus {
+  QUEUED
+  DIALING
+  IN_PROGRESS
+  TRANSFERRED
+  COMPLETED
+  NO_ANSWER
+  BUSY
+  FAILED
+  VOICEMAIL
+}
+
+enum CallOutcome {
+  APPOINTMENT_BOOKED
+  INTERESTED_CALLBACK
+  NOT_INTERESTED
+  WRONG_NUMBER
+  DO_NOT_CALL
+  TRANSFERRED_TO_HUMAN
+  NO_OUTCOME
+}
+
+model Call {
+  id                  String       @id @default(cuid())
+  contactId           String
+  contact             Contact      @relation(fields: [contactId], references: [id])
+
+  // Twilio
+  twilioCallSid       String?      @unique
+  twilioConferenceSid String?
+
+  // ElevenLabs
+  elevenAgentId       String?
+  elevenConversationId String?     @unique
+
+  status              CallStatus   @default(QUEUED)
+  outcome             CallOutcome?
+
+  attemptNumber       Int          @default(1)
+  scheduledAt         DateTime?
+  startedAt           DateTime?
+  endedAt             DateTime?
+  durationSec         Int?
+
+  // Trascrizione + summary strutturato (JSON)
+  transcript          Transcript?
+  summary             Json?
+
+  // Operatore se trasferita
+  handledByUserId     String?
+  handledBy           User?        @relation("HandledByOperator", fields: [handledByUserId], references: [id])
+  transferredAt       DateTime?
+
+  // Costo (per analytics)
+  costCents           Int?
+
+  // Recording URL (Twilio o ElevenLabs)
+  recordingUrl        String?
+
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  appointment         Appointment?
+
+  @@index([contactId])
+  @@index([status])
+  @@index([scheduledAt])
+}
+
+model Transcript {
+  id        String   @id @default(cuid())
+  callId    String   @unique
+  call      Call     @relation(fields: [callId], references: [id], onDelete: Cascade)
+  // turns: [{ role: "agent"|"user", text, ts }]
+  turns     Json
+  fullText  String
+  createdAt DateTime @default(now())
+}
+
+// ----- Domain: appuntamenti ------------------------------------------------
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+model Appointment {
+  id                String            @id @default(cuid())
+  callId            String?           @unique
+  call              Call?             @relation(fields: [callId], references: [id])
+
+  contactId         String
+  // (no relation back-link to Contact for now; add if needed)
+
+  scheduledAt       DateTime
+  durationMin       Int               @default(30)
+  status            AppointmentStatus @default(SCHEDULED)
+
+  // Google Calendar event id
+  googleEventId     String?           @unique
+  notes             String?
+
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@index([scheduledAt])
+  @@index([contactId])
+}
+
+// ----- Domain: bollette + solleciti ----------------------------------------
+
+enum BillStatus {
+  UPLOADED
+  PARSED
+  REVIEWED
+  SAVINGS_FOUND
+  NO_SAVINGS
+  ARCHIVED
+}
+
+model Bill {
+  id            String      @id @default(cuid())
+  contactId     String?
+  // (no relation back-link to Contact for now; add if needed)
+
+  fileUrl       String      // path in Railway volume / S3
+  status        BillStatus  @default(UPLOADED)
+
+  // Dati estratti da Claude (PDF parsing)
+  supplier      String?
+  amountCents   Int?
+  dueDate       DateTime?
+  podPdr        String?     // codice POD (luce) o PDR (gas)
+  serviceType   String?     // "luce", "gas", "dual"
+  consumptionKwh Int?
+  consumptionSm3 Int?
+  rawExtraction Json?       // JSON completo restituito dal parser
+
+  // Analisi tariffaria
+  potentialSavingsCents Int?
+  recommendation        String?   @db.Text
+
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  reminders     Reminder[]
+
+  @@index([contactId])
+  @@index([status])
+}
+
+enum ReminderChannel {
+  EMAIL
+  SMS
+}
+
+enum ReminderStatus {
+  SCHEDULED
+  SENT
+  FAILED
+  CANCELLED
+}
+
+model Reminder {
+  id          String          @id @default(cuid())
+  billId      String?
+  bill        Bill?           @relation(fields: [billId], references: [id])
+
+  channel     ReminderChannel
+  recipient   String          // email or phone (encrypted)
+  template    String          // template id
+  scheduledAt DateTime
+  sentAt      DateTime?
+  status      ReminderStatus  @default(SCHEDULED)
+
+  payload     Json?
+  errorMsg    String?
+
+  createdAt   DateTime        @default(now())
+
+  @@index([scheduledAt])
+  @@index([status])
+}
+
+// ----- Audit log -----------------------------------------------------------
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+
+  action     String   // "call.start", "list.upload", "user.update", ecc.
+  entity     String?  // entity type, e.g. "Call"
+  entityId   String?
+  payload    Json?
+  ipAddress  String?
+  userAgent  String?
+
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([entity, entityId])
+  @@index([createdAt])
+}

@@ -1,0 +1,30 @@
+{
+  "name": "lgt-solutions",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sistema AI Vocale Outbound + Dashboard + Automazione per LGT Solutions",
+  "packageManager": "pnpm@11.0.8",
+  "engines": {
+    "node": ">=20.18.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "clean": "turbo run clean && rm -rf node_modules",
+    "db:generate": "pnpm --filter @lgt/shared exec prisma generate",
+    "db:migrate": "pnpm --filter @lgt/shared exec prisma migrate dev",
+    "db:push": "pnpm --filter @lgt/shared exec prisma db push",
+    "db:studio": "pnpm --filter @lgt/shared exec prisma studio",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md}\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "prettier": "^3.4.0",
+    "prettier-plugin-tailwindcss": "^0.6.9",
+    "turbo": "^2.3.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,16 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Pacchetti autorizzati a eseguire script di postinstall (binari nativi).
+# Tutti necessari: prisma scarica engine DB, sharp serve a Next/image,
+# esbuild è il bundler di tsx/turbo.
+allowBuilds:
+  "@prisma/client": true
+  "@prisma/engines": true
+  "@sentry/cli": true
+  esbuild: true
+  msgpackr-extract: true
+  prisma: true
+  sharp: true
+  unrs-resolver: true

@@ -1,0 +1,11 @@
+{
+  "name": "@lgt/tsconfig",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "files": [
+    "base.json",
+    "nextjs.json",
+    "node.json"
+  ]
+}
