@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.up.railway.app/v1/schema.json",
+  "_comment": "Documentazione: il deploy effettivo usa RAILPACK_BUILD_CMD/RAILPACK_START_CMD env vars su Railway (questo file è ignorato perché Root Directory = monorepo root).",
   "build": {
     "builder": "RAILPACK",
-    "buildCommand": "pnpm install --frozen-lockfile && pnpm db:generate && pnpm db:migrate:deploy && pnpm --filter @lgt/api build"
+    "buildCommand": "pnpm install --frozen-lockfile && pnpm db:generate && pnpm --filter @lgt/shared exec prisma db push --skip-generate --accept-data-loss && pnpm --filter \"@lgt/api...\" build"
   },
   "deploy": {
     "startCommand": "pnpm --filter @lgt/api start",

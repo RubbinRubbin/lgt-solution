@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.up.railway.app/v1/schema.json",
+  "_comment": "Documentazione: deploy reale via RAILPACK_BUILD_CMD env var. File ignorato (Root Directory = monorepo root).",
   "build": {
     "builder": "RAILPACK",
-    "buildCommand": "pnpm install --frozen-lockfile && pnpm db:generate && pnpm --filter @lgt/dashboard build"
+    "buildCommand": "pnpm install --frozen-lockfile && pnpm db:generate && pnpm --filter \"@lgt/dashboard...\" build"
   },
   "deploy": {
     "startCommand": "pnpm --filter @lgt/dashboard start",
