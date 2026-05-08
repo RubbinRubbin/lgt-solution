@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.up.railway.app/v1/schema.json",
+  "build": {
+    "builder": "RAILPACK",
+    "buildCommand": "pnpm install --frozen-lockfile && pnpm db:generate && pnpm db:migrate:deploy && pnpm --filter @lgt/api build"
+  },
+  "deploy": {
+    "startCommand": "pnpm --filter @lgt/api start",
+    "restartPolicyType": "ON_FAILURE",
+    "restartPolicyMaxRetries": 10,
+    "healthcheckPath": "/healthz",
+    "healthcheckTimeout": 300
+  }
+}
