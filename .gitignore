@@ -8,6 +8,7 @@ build/
 .next/
 out/
 .turbo/
+*.tsbuildinfo
 
 # Prisma
 packages/shared/src/generated/

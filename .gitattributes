@@ -1,0 +1,11 @@
+* text=auto eol=lf
+
+# Lockfile e file generati: lasciamo come sono
+pnpm-lock.yaml -text
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.woff binary
+*.woff2 binary
