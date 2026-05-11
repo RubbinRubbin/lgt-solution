@@ -18,6 +18,7 @@ export default function middleware(req: NextRequest): NextResponse {
     pathname === '/' ||
     pathname.startsWith('/signin') ||
     pathname.startsWith('/api/auth') ||
+    pathname.startsWith('/api/dev-login') ||
     pathname.startsWith('/_next') ||
     pathname.startsWith('/favicon.ico');
 

@@ -18,8 +18,9 @@ Sviluppato per conto di **Altalogik** (offerta N. 154).
 - 13k+ LOC, 42 unit test verdi, typecheck verde su 5 pacchetti
 - **Font ridisegnato**: Inter (UI) + Space Grotesk (display/numeri) + JetBrains Mono — niente più Fraunces serif
 - **Pagina /dashboard/calls** costruita (lista + dettaglio con audio player, trascrizione, summary)
-- **Trapdoor /api/dev-login rimosso** (era una porta di test, non era nel preventivo)
 - **Voce "Impostazioni" rimossa dalla sidebar** (non richiesta dal preventivo)
+- **Trapdoor `/api/dev-login` tenuto** (è un tool di test per l'utente in fase mock,
+  va rimosso solo prima del go-live al cliente reale)
 
 ## Mappa preventivo → codice
 
@@ -258,20 +259,29 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
   Se serve, scegliere fonte dati (manuale curata o API tipo Confronta Bollette).
 - **Endpoint GDPR**: `/api/account/export` e `/api/account/delete`. Non nel preventivo.
 
-## Test della dashboard senza OAuth
+## Trapdoor di test: `/api/dev-login`
 
-Il trapdoor `/api/dev-login` è stato **rimosso** (non era nel preventivo).
+Endpoint in `apps/dashboard/app/api/dev-login/route.ts` che:
+- crea un utente `demo@lgt-solutions.local` con role ADMIN
+- crea una nuova Session in DB
+- setta il cookie `__Secure-authjs.session-token`
+- redirect a `/dashboard`
 
-Per testare la dashboard senza Google OAuth, il flow ufficiale è:
-1. Setta `GOOGLE_CLIENT_ID/SECRET` su Railway, oppure
-2. Usa Auth.js magic-link via Resend (`RESEND_API_KEY` + `RESEND_FROM_EMAIL`)
+Attivato SOLO se env `DEV_LOGIN_ENABLED=true` (fail-secure: senza la var ritorna 403).
 
-Se serve un user demo con role ADMIN per smoke test, creare via psql:
-```sql
-INSERT INTO "User" (id, email, name, role, active, "emailVerified", "createdAt", "updatedAt")
-VALUES (gen_random_uuid()::text, 'demo@lgt-solutions.local', 'Demo', 'ADMIN', true, NOW(), NOW(), NOW());
+**URL live**: https://dashboard-production-9163.up.railway.app/api/dev-login
+
+**Per disattivarlo senza rimuoverlo**:
 ```
-Poi il login via Resend magic-link verso quella email.
+railway service dashboard
+railway variable set --skip-deploys "DEV_LOGIN_ENABLED=false"
+railway service dashboard; railway service redeploy
+```
+
+**Da rimuovere prima del go-live al cliente reale**:
+cancella la cartella `apps/dashboard/app/api/dev-login/`, rimuovi
+`pathname.startsWith('/api/dev-login')` da `apps/dashboard/middleware.ts`,
+rimuovi la variabile `DEV_LOGIN_ENABLED` da Railway.
 
 ## Quirks e gotchas (impara da questi)
 
