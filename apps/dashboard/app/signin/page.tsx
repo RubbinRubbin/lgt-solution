@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Mail } from 'lucide-react';
+import { LogIn } from 'lucide-react';
 import { signIn } from '@/auth';
 import { Wordmark } from '@/components/brand/wordmark';
 import { Button } from '@/components/ui/button';
@@ -15,20 +15,15 @@ export default async function SignInPage({
 }) {
   const sp = await searchParams;
 
-  async function googleSignIn() {
-    'use server';
-    await signIn('google', { redirectTo: sp.callbackUrl ?? '/dashboard' });
-  }
-
-  async function emailSignIn(formData: FormData) {
+  async function credentialsSignIn(formData: FormData) {
     'use server';
     const email = formData.get('email');
-    if (typeof email === 'string' && email.length > 3) {
-      await signIn('resend', {
-        email,
-        redirectTo: sp.callbackUrl ?? '/dashboard',
-      });
-    }
+    const password = formData.get('password');
+    await signIn('credentials', {
+      email: typeof email === 'string' ? email : '',
+      password: typeof password === 'string' ? password : '',
+      redirectTo: sp.callbackUrl ?? '/dashboard',
+    });
   }
 
   return (
@@ -89,46 +84,41 @@ export default async function SignInPage({
             <span className="italic text-ink-500">tua</span> dashboard
           </h1>
           <p className="mt-3 text-[14px] text-ink-400">
-            Continua con l'account aziendale Google oppure ricevi un link di accesso
-            sulla tua email.
+            Inserisci le credenziali fornite dall'amministratore di sistema.
           </p>
 
           {sp.error && (
             <div className="mt-6 rounded-lg border border-danger-600/30 bg-danger-100/50 px-4 py-3 text-[13px] text-danger-800">
-              Errore di accesso. Riprova o contatta l'amministratore.
+              Credenziali non valide. Riprova o contatta l'amministratore.
             </div>
           )}
 
-          <form action={googleSignIn} className="mt-8">
-            <Button type="submit" variant="primary" size="lg" className="w-full">
-              <GoogleGlyph />
-              Continua con Google
-            </Button>
-          </form>
-
-          <div className="my-6 flex items-center gap-4">
-            <span className="h-px flex-1 bg-ink-100" />
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-300">
-              oppure
-            </span>
-            <span className="h-px flex-1 bg-ink-100" />
-          </div>
-
-          <form action={emailSignIn} className="space-y-3">
+          <form action={credentialsSignIn} className="mt-8 space-y-4">
             <div>
-              <Label htmlFor="email">Email aziendale</Label>
+              <Label htmlFor="email">Email</Label>
               <Input
                 id="email"
                 name="email"
                 type="email"
                 required
-                placeholder="nome@lgt.example.com"
+                placeholder="admin@lgt.it"
                 autoComplete="email"
               />
             </div>
-            <Button type="submit" variant="secondary" size="lg" className="w-full">
-              <Mail className="h-4 w-4" strokeWidth={1.75} />
-              Inviami il link di accesso
+            <div>
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                name="password"
+                type="password"
+                required
+                placeholder="••••••••"
+                autoComplete="current-password"
+              />
+            </div>
+            <Button type="submit" variant="primary" size="lg" className="w-full">
+              <LogIn className="h-4 w-4" strokeWidth={1.75} />
+              Accedi
             </Button>
           </form>
 
@@ -142,28 +132,5 @@ export default async function SignInPage({
         </div>
       </main>
     </div>
-  );
-}
-
-function GoogleGlyph() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden>
-      <path
-        fill="#FFC107"
-        d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2 3v2.5h3.3c1.9-1.8 3-4.4 3-7.3z"
-      />
-      <path
-        fill="#FF3D00"
-        d="M12 22c2.7 0 5-.9 6.7-2.4l-3.3-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.7-5.6-4.1H3v2.6C4.7 19.9 8.1 22 12 22z"
-      />
-      <path
-        fill="#4CAF50"
-        d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3C2.4 8.8 2 10.4 2 12s.4 3.2 1 4.6L6.4 14z"
-      />
-      <path
-        fill="#1976D2"
-        d="M12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9C16.9 3 14.7 2 12 2 8.1 2 4.7 4.1 3 7.4L6.4 10c.8-2.4 3-4 5.6-4z"
-      />
-    </svg>
   );
 }

@@ -19,8 +19,9 @@ Sviluppato per conto di **Altalogik** (offerta N. 154).
 - **Font ridisegnato**: Inter (UI) + Space Grotesk (display/numeri) + JetBrains Mono — niente più Fraunces serif
 - **Pagina /dashboard/calls** costruita (lista + dettaglio con audio player, trascrizione, summary)
 - **Voce "Impostazioni" rimossa dalla sidebar** (non richiesta dal preventivo)
-- **Trapdoor `/api/dev-login` tenuto** (è un tool di test per l'utente in fase mock,
-  va rimosso solo prima del go-live al cliente reale)
+- **Login**: provider Credentials (email + password hardcoded), session strategy JWT.
+  Niente più Google OAuth, niente magic-link Resend, niente trapdoor `/api/dev-login`.
+  Credenziali: `admin@lgt.it` / `lgt2026` (in `apps/dashboard/auth.ts`, costanti in cima al file).
 
 ## Mappa preventivo → codice
 
@@ -91,7 +92,7 @@ Account: Railway = `matteoferrillo@gmail.com`, GitHub = `RubbinRubbin`.
 | Backend | Fastify 5 | webhook + REST + signature verify |
 | Worker | BullMQ + ioredis | 6 queue (vedi sotto) |
 | DB | PostgreSQL + Prisma 6 | schema in `packages/shared/prisma/schema.prisma` |
-| Auth | Auth.js v5 (next-auth 5.0.0-beta.25) | Google OAuth + Resend magic link |
+| Auth | Auth.js v5 (next-auth 5.0.0-beta.25) | Credentials provider (email+password hardcoded), session JWT |
 | Email | Resend | sollecit |
 | Calendar | Google Calendar API v3 | OAuth con refresh-token salvato in Account |
 | UI | shadcn-style custom (Inter + Space Grotesk display + JetBrains Mono) | sans geometrico tecnico |
@@ -191,24 +192,18 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
 
 ### Priorità 2 — login dashboard e calendario
 
-6. **Google OAuth**: in Google Cloud Console crea un progetto, abilita Google
-   Calendar API, crea OAuth 2.0 Client ID. Authorized redirect URIs:
-   - `https://dashboard-production-9163.up.railway.app/api/auth/callback/google`
-   - `http://localhost:3000/api/auth/callback/google` (dev locale)
-   Su Railway dashboard + worker:
-   ```
-   GOOGLE_CLIENT_ID=...
-   GOOGLE_CLIENT_SECRET=...
-   ```
-   Giuseppe fa il primo login con Google → autorizza il Calendar scope (è già nel
-   prompt). Dopo il primo login, Auth.js salva il `refresh_token` nella tabella
-   `Account` e il worker lo usa per creare eventi.
+6. **Login dashboard**: già funzionante con credenziali hardcoded
+   (`admin@lgt.it` / `lgt2026`, vedi `apps/dashboard/auth.ts` costanti
+   `ADMIN_EMAIL` / `ADMIN_PASSWORD` in cima). Per cambiarle, edita quei valori
+   e redeploya la dashboard. L'utente admin viene fatto upsert in DB al primo
+   login (con role ADMIN), così le FK su ContactList/AuditLog/Bills funzionano.
 
-7. **Promote Giuseppe ad ADMIN**: dopo il primo login, lui è creato come `VIEWER`.
-   Vai su Railway → service postgres → connect tab → psql shell, e fai:
-   ```sql
-   UPDATE "User" SET role = 'ADMIN', active = true WHERE email = 'giuseppe@...';
-   ```
+7. **Google Calendar API** (separato dal login): Calendar è ancora supportato
+   ma ora SOLO come integrazione service-account / OAuth lato worker. Per
+   abilitarlo serve impostare `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` su
+   Railway worker e gestire il refresh_token manualmente nella tabella
+   `Account` (vedi `apps/worker/src/jobs/calendar-create-event.ts`). Non
+   richiesto per il funzionamento base della dashboard.
 
 ### Priorità 3 — solleciti bollette
 
@@ -259,29 +254,30 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
   Se serve, scegliere fonte dati (manuale curata o API tipo Confronta Bollette).
 - **Endpoint GDPR**: `/api/account/export` e `/api/account/delete`. Non nel preventivo.
 
-## Trapdoor di test: `/api/dev-login`
+## Login: credenziali hardcoded
 
-Endpoint in `apps/dashboard/app/api/dev-login/route.ts` che:
-- crea un utente `demo@lgt-solutions.local` con role ADMIN
-- crea una nuova Session in DB
-- setta il cookie `__Secure-authjs.session-token`
-- redirect a `/dashboard`
+Provider Auth.js: **Credentials** (vedi `apps/dashboard/auth.ts`).
 
-Attivato SOLO se env `DEV_LOGIN_ENABLED=true` (fail-secure: senza la var ritorna 403).
-
-**URL live**: https://dashboard-production-9163.up.railway.app/api/dev-login
-
-**Per disattivarlo senza rimuoverlo**:
+**Credenziali attuali** (costanti in cima a `auth.ts`):
 ```
-railway service dashboard
-railway variable set --skip-deploys "DEV_LOGIN_ENABLED=false"
-railway service dashboard; railway service redeploy
+ADMIN_EMAIL    = 'admin@lgt.it'
+ADMIN_PASSWORD = 'lgt2026'
+ADMIN_NAME     = 'Amministratore LGT'
 ```
 
-**Da rimuovere prima del go-live al cliente reale**:
-cancella la cartella `apps/dashboard/app/api/dev-login/`, rimuovi
-`pathname.startsWith('/api/dev-login')` da `apps/dashboard/middleware.ts`,
-rimuovi la variabile `DEV_LOGIN_ENABLED` da Railway.
+Per cambiarle: edita i valori in `auth.ts`, commit, push, `railway up --service dashboard`.
+
+**Note tecniche**:
+- Session strategy = `jwt` (obbligatoria con Credentials provider, vedi Auth.js docs).
+- Niente più `PrismaAdapter`, niente più tabelle `Session`/`Account`/`VerificationToken`
+  usate per la session — la sessione è interamente in un JWT firmato con `AUTH_SECRET`.
+- L'admin user viene fatto upsert in DB al primo login riuscito (così le FK
+  `ContactList.uploaderId`, `AuditLog.userId`, ecc. continuano a funzionare).
+- Niente più trapdoor `/api/dev-login`: cancellato. Niente più variabile
+  `DEV_LOGIN_ENABLED` da gestire su Railway.
+
+**Env var richiesta su Railway dashboard**: `AUTH_SECRET` (random 32+ byte,
+genera con `openssl rand -base64 32`).
 
 ## Quirks e gotchas (impara da questi)
 
@@ -326,25 +322,19 @@ rimuovi la variabile `DEV_LOGIN_ENABLED` da Railway.
 
 ### Auth.js v5 setup
 
-- Split in `auth.config.ts` (Edge-safe, NO Prisma, NO Resend) per il middleware,
-  e `auth.ts` (Node runtime, con PrismaAdapter + Resend). Senza split, il middleware
-  Edge crasha cercando di importare Prisma engines.
-- **Resend NON va in `auth.config.ts`**: richiede l'adapter per gestire i
-  VerificationToken. Se messo nell'Edge config, ogni request middleware errore
-  con `MissingAdapter`. Va solo in `auth.ts`.
-- `/signin/page.tsx` è marked `dynamic = 'force-dynamic'` perché usa `await searchParams`
-  (Next.js 15 prerender error altrimenti).
-- **Database session strategy + middleware Edge = problema**: l'Edge runtime non
-  ha accesso a Prisma per fare il lookup della Session. Auth.js fallback a JWT
-  e non riconosce il session-id UUID nel cookie → `req.auth` sempre null →
-  redirect loop a /signin. Soluzione attuale (in `middleware.ts`): facciamo solo
-  **presence check** del cookie `__Secure-authjs.session-token` /
-  `authjs.session-token`, e la validazione vera (lookup DB) avviene nei layout
-  via `auth()` Node-runtime (`apps/dashboard/app/dashboard/layout.tsx`).
-- **Redirect dietro proxy Railway**: `request.url` punta a `https://0.0.0.0:8080`
-  (IP container interno). Per redirect verso pagine pubbliche, usa
-  `process.env.PUBLIC_DASHBOARD_URL` o `process.env.AUTH_URL` come base URL,
-  vedi `apps/dashboard/app/api/dev-login/route.ts`.
+- Split in `auth.config.ts` (Edge-safe, providers vuoti) e `auth.ts` (Node
+  runtime, con il Credentials provider che fa lookup Prisma in `authorize`).
+  Senza split il middleware Edge crasha cercando di importare Prisma engines.
+- **Session strategy `jwt`**: obbligatoria con Credentials provider (vedi
+  Auth.js docs — Credentials NON supporta database sessions). Quindi niente
+  `PrismaAdapter` qui dentro. Il JWT è firmato con `AUTH_SECRET`.
+- **Middleware cookie-presence**: il middleware Edge non può fare lookup DB,
+  quindi controlla solo la presenza del cookie `__Secure-authjs.session-token` /
+  `authjs.session-token`. La validazione vera del JWT avviene server-side nei
+  layout via `auth()` (Node runtime). Un cookie forgiato passa il middleware
+  ma fallisce poi nel layout.
+- `/signin/page.tsx` è marked `dynamic = 'force-dynamic'` perché usa
+  `await searchParams` (Next.js 15 prerender error altrimenti).
 
 ## Comandi utili
 
@@ -423,8 +413,9 @@ Se devi continuare il progetto:
 6. Per smoke test post-deploy, gli endpoint canonici:
    - `GET /healthz` (api) → `{"status":"ok"}`
    - `GET /readyz` (api) → `{"status":"ready","db":"ok"}`
-7. Per testare la dashboard senza fare login, usa `/api/dev-login` (vedi sezione
-   "Trapdoor di test"). In incognito è meglio per evitare cookie sporchi.
+7. Per testare la dashboard, fai login con `admin@lgt.it` / `lgt2026`
+   (credenziali hardcoded in `apps/dashboard/auth.ts`). In incognito è meglio
+   per evitare cookie sporchi.
 8. **Mai pushare a `.github/workflows/*`** finché il token gh non ha lo scope
    `workflow`. Il template è in `docs/ci-workflow.yml.template`.
 
@@ -512,4 +503,6 @@ ci sono.
 ---
 
 Ultimo aggiornamento: 2026-05-11, dopo restyle font (Inter + Space Grotesk),
-costruzione pagina chiamate, rimozione trapdoor dev-login + voce Impostazioni.
+costruzione pagina chiamate, rimozione voce Impostazioni, switch auth a
+Credentials provider (email+password hardcoded, JWT) e rimozione trapdoor
+`/api/dev-login`.
