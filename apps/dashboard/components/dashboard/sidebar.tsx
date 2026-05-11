@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Users, Receipt, PhoneCall, Settings, Sparkles } from 'lucide-react';
+import { Users, Receipt, PhoneCall, Sparkles } from 'lucide-react';
 import { Wordmark } from '@/components/brand/wordmark';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/cn';
@@ -10,8 +10,7 @@ import { cn } from '@/lib/cn';
 const navItems = [
   { href: '/dashboard/lists', label: 'Liste contatti', icon: Users, ready: true },
   { href: '/dashboard/bills', label: 'Bollette', icon: Receipt, ready: true },
-  { href: '/dashboard/calls', label: 'Chiamate', icon: PhoneCall, ready: false },
-  { href: '/dashboard/settings', label: 'Impostazioni', icon: Settings, ready: false },
+  { href: '/dashboard/calls', label: 'Chiamate', icon: PhoneCall, ready: true },
 ] as const;
 
 export function Sidebar() {

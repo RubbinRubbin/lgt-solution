@@ -1,18 +1,16 @@
 import type { Metadata } from 'next';
-import { Fraunces, Geist, JetBrains_Mono } from 'next/font/google';
+import { Inter, Space_Grotesk, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
-const fraunces = Fraunces({
-  subsets: ['latin', 'latin-ext'],
-  variable: '--font-display',
-  display: 'swap',
-  axes: ['SOFT', 'opsz'],
-  // weight omesso: variable font, tutti i pesi disponibili via CSS
-});
-
-const geist = Geist({
+const inter = Inter({
   subsets: ['latin', 'latin-ext'],
   variable: '--font-sans',
+  display: 'swap',
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ['latin', 'latin-ext'],
+  variable: '--font-display',
   display: 'swap',
 });
 
@@ -35,7 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="it"
-      className={`${fraunces.variable} ${geist.variable} ${jetbrains.variable}`}
+      className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrains.variable}`}
     >
       <body>{children}</body>
     </html>

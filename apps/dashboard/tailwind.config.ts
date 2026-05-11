@@ -62,11 +62,11 @@ const config: Config = {
         warn: { 100: '#fef3c7', 600: '#d97706', 800: '#92400e' },
       },
       fontFamily: {
-        // editoriale serif per display / numeri grandi / personalità
-        display: ['var(--font-display)', 'ui-serif', 'Georgia', 'serif'],
-        // ui pulita, geometrica
+        // sans geometrico tecnico per display / numeri grandi (Space Grotesk)
+        display: ['var(--font-display)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        // ui pulita (Inter)
         sans: ['var(--font-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        // codici tecnici (POD, PDR, ID) e dati densi
+        // codici tecnici (POD, PDR, ID) e dati densi (JetBrains Mono)
         mono: ['var(--font-mono)', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       letterSpacing: {

@@ -158,8 +158,7 @@ export default async function DashboardHome() {
               href="/dashboard/calls"
               icon={Phone}
               title="Storico chiamate"
-              caption="Coming soon"
-              disabled
+              caption="Trascrizioni · esiti · riepiloghi"
             />
             <ShortcutCard
               href="/dashboard/lists"

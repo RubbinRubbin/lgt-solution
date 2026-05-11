@@ -10,44 +10,28 @@ Sistema AI vocale outbound + dashboard + automazione bollette per **LGT Solution
 (consulenza energetica e tutela clienti, Palermo · cliente: **Giuseppe Luzzi**).
 Sviluppato per conto di **Altalogik** (offerta N. 154).
 
-**Stato (al 2026-05-08):**
+**Stato (al 2026-05-11):**
 - 7 fasi su 7 completate, codice 100% scritto e testato
 - Repository GitHub: https://github.com/RubbinRubbin/lgt-solutions (privato)
 - Deploy live su Railway in **mock mode** (FORCE_MOCK_VOICE=true)
 - Dashboard, API, Worker tutti SUCCESS, healthcheck verde, DB raggiungibile
 - 13k+ LOC, 42 unit test verdi, typecheck verde su 5 pacchetti
-- Trapdoor di test attivo: `/api/dev-login` (DEV_LOGIN_ENABLED=true su `dashboard`)
-  per testare la dashboard senza fare OAuth — crea sessione Demo Admin
+- **Font ridisegnato**: Inter (UI) + Space Grotesk (display/numeri) + JetBrains Mono — niente più Fraunces serif
+- **Pagina /dashboard/calls** costruita (lista + dettaglio con audio player, trascrizione, summary)
+- **Trapdoor /api/dev-login rimosso** (era una porta di test, non era nel preventivo)
+- **Voce "Impostazioni" rimossa dalla sidebar** (non richiesta dal preventivo)
 
-## ⚠️ FEEDBACK UTENTE — DA AFFRONTARE SUBITO
+## Mappa preventivo → codice
 
-**L'utente NON gradisce il font attuale.** L'estetica corrente è "editorial italiana"
-con **Fraunces** (serif display) + **Geist** (sans UI) + **JetBrains Mono** (codici),
-su palette warm paper/ink/sun. Lui non ama il serif Fraunces — lo trova troppo
-letterario per il tono che vuole.
+Il preventivo (Offerta N. 154) chiede **12 cose**, tutte implementate:
+voce clonata, script multi-tipo, lettura referente CSV, KB obiezioni,
+Google Calendar, warm transfer, recall automatica, trascrizione+summary,
+cybersecurity, codice proprietario, dashboard brandizzata, modulo bollette+solleciti.
 
-**Cosa fare prima di qualsiasi altra cosa quando riprende il progetto:**
-
-1. Invocare la skill `frontend-design`
-2. Proporre 2-3 direzioni alternative concrete (con preview screenshot ASCII se possibile),
-   non scegliere subito. Esempi:
-   - Sans geometrico tecnico (Söhne-like, GT America, Switzer, Satoshi) — SaaS-pulito
-   - Sans umanista warm (Author, Inter Display, Cabinet Grotesk)
-   - Mono come display (JetBrains Mono display + Inter body) — look "engineering tool"
-3. Aspettare il suo OK su una direzione, poi implementare
-
-**File da toccare:**
-- `apps/dashboard/app/layout.tsx` — `next/font/google` imports + var assignments
-- `apps/dashboard/tailwind.config.ts` — `fontFamily.{display,sans,mono}` + colors
-- `apps/dashboard/app/globals.css` — CSS variables `--font-*` + `.display-num` + `.display-title`
-- `apps/dashboard/components/ui/*.tsx` — usi di `font-display`/`display-title` nei primitives
-- `apps/dashboard/components/dashboard/{sidebar,topbar}.tsx` — wordmark
-- `apps/dashboard/components/brand/wordmark.tsx`
-
-**Verifica:**
-- `pnpm build` (cold) per Next.js
-- `pnpm typecheck`
-- Smoke test in incognito → `https://dashboard-production-9163.up.railway.app/api/dev-login`
+Cose **non nel preventivo** che restano fuori scope (è OK così):
+- Comparatore tariffario bollette (stub `SAVINGS_AVAILABLE` pronto, ma manca fonte dati)
+- Endpoint GDPR `/api/account/export` e `/delete`
+- Pagina impostazioni (gestione operatori / editor script no-code)
 
 ## URL live
 
@@ -109,7 +93,7 @@ Account: Railway = `matteoferrillo@gmail.com`, GitHub = `RubbinRubbin`.
 | Auth | Auth.js v5 (next-auth 5.0.0-beta.25) | Google OAuth + Resend magic link |
 | Email | Resend | sollecit |
 | Calendar | Google Calendar API v3 | OAuth con refresh-token salvato in Account |
-| UI | shadcn-style custom (Fraunces serif + Geist + JetBrains Mono) | editorial italian |
+| UI | shadcn-style custom (Inter + Space Grotesk display + JetBrains Mono) | sans geometrico tecnico |
 | Cifratura PII | AES-256-GCM field-level | helper in `@lgt/shared/encryption` |
 | Deploy | Railway (eu-west not used, default region) | 5 risorse |
 | Test | Vitest | 42 test su shared logic |
@@ -269,41 +253,25 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
 
 ### Cose lasciate a iterazioni future
 
-- **Restyle UI** ⚠️ (priorità top — l'utente non gradisce il font Fraunces).
-  Vedi sezione "FEEDBACK UTENTE" all'inizio del file.
-- **Comparatore tariffario** per le bollette (Phase 4 originale, parking). Bisogna
-  scegliere fonte dati (manuale curata o API tipo Confronta Bollette / Energia.it).
-  Stub `SAVINGS_AVAILABLE` reminder è già pronto in `apps/worker/src/jobs/reminder-send.ts`.
-- **Pagina chiamate** (`/dashboard/calls`) marked "Coming soon" in sidebar. Mostra
-  storico chiamate con player audio + trascrizione + summary.
-- **Pagina impostazioni** (`/dashboard/settings`): gestione operatori (RBAC),
-  editor no-code script, knowledge base obiezioni editabile.
-- **Endpoint GDPR**: `/api/account/export` e `/api/account/delete`. Da Phase 5+.
-- **Rimuovere `/api/dev-login`** prima del go-live al cliente reale (è una
-  trapdoor di test, vedi sezione "Trapdoor di test").
+- **Comparatore tariffario** per le bollette (non richiesto dal preventivo, parking).
+  Stub `SAVINGS_AVAILABLE` reminder pronto in `apps/worker/src/jobs/reminder-send.ts`.
+  Se serve, scegliere fonte dati (manuale curata o API tipo Confronta Bollette).
+- **Endpoint GDPR**: `/api/account/export` e `/api/account/delete`. Non nel preventivo.
 
-## Trapdoor di test: `/api/dev-login`
+## Test della dashboard senza OAuth
 
-Endpoint **temporaneo** in `apps/dashboard/app/api/dev-login/route.ts` che:
-- crea un utente `demo@lgt-solutions.local` con role ADMIN
-- crea una nuova Session in DB
-- setta il cookie `__Secure-authjs.session-token`
-- redirect a `/dashboard`
+Il trapdoor `/api/dev-login` è stato **rimosso** (non era nel preventivo).
 
-Attivato SOLO se env `DEV_LOGIN_ENABLED=true` (fail-secure: senza la var ritorna 403).
+Per testare la dashboard senza Google OAuth, il flow ufficiale è:
+1. Setta `GOOGLE_CLIENT_ID/SECRET` su Railway, oppure
+2. Usa Auth.js magic-link via Resend (`RESEND_API_KEY` + `RESEND_FROM_EMAIL`)
 
-**URL live**: https://dashboard-production-9163.up.railway.app/api/dev-login
-
-**Per disattivarlo**:
+Se serve un user demo con role ADMIN per smoke test, creare via psql:
+```sql
+INSERT INTO "User" (id, email, name, role, active, "emailVerified", "createdAt", "updatedAt")
+VALUES (gen_random_uuid()::text, 'demo@lgt-solutions.local', 'Demo', 'ADMIN', true, NOW(), NOW(), NOW());
 ```
-railway service dashboard
-railway variable set --skip-deploys "DEV_LOGIN_ENABLED=false"
-railway service dashboard && railway service redeploy
-```
-
-**Da rimuovere prima del go-live**: cancella la cartella `apps/dashboard/app/api/dev-login/`,
-rimuovi `pathname.startsWith('/api/dev-login')` da `apps/dashboard/middleware.ts`,
-rimuovi la variabile `DEV_LOGIN_ENABLED` da Railway.
+Poi il login via Resend magic-link verso quella email.
 
 ## Quirks e gotchas (impara da questi)
 
@@ -533,5 +501,5 @@ ci sono.
 
 ---
 
-Ultimo aggiornamento: 2026-05-08, dopo deploy live su Railway + dev-login trapdoor.
-Prossimo Claude: leggi la sezione "FEEDBACK UTENTE" in cima e parti da lì.
+Ultimo aggiornamento: 2026-05-11, dopo restyle font (Inter + Space Grotesk),
+costruzione pagina chiamate, rimozione trapdoor dev-login + voce Impostazioni.
