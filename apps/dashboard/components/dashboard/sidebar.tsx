@@ -2,15 +2,16 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Users, Receipt, PhoneCall, Sparkles } from 'lucide-react';
+import { LayoutDashboard, Users, Receipt, PhoneCall, Sparkles } from 'lucide-react';
 import { Wordmark } from '@/components/brand/wordmark';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/cn';
 
 const navItems = [
-  { href: '/dashboard/lists', label: 'Liste contatti', icon: Users, ready: true },
-  { href: '/dashboard/bills', label: 'Bollette', icon: Receipt, ready: true },
-  { href: '/dashboard/calls', label: 'Chiamate', icon: PhoneCall, ready: true },
+  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, ready: true, exact: true },
+  { href: '/dashboard/lists', label: 'Liste contatti', icon: Users, ready: true, exact: false },
+  { href: '/dashboard/bills', label: 'Bollette', icon: Receipt, ready: true, exact: false },
+  { href: '/dashboard/calls', label: 'Chiamate', icon: PhoneCall, ready: true, exact: false },
 ] as const;
 
 export function Sidebar() {
@@ -33,8 +34,9 @@ export function Sidebar() {
       <nav className="mt-3 flex-1 space-y-0.5 px-3">
         {navItems.map((item) => {
           const Icon = item.icon;
-          const isActive =
-            pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const isActive = item.exact
+            ? pathname === item.href
+            : pathname === item.href || pathname.startsWith(`${item.href}/`);
           return (
             <Link
               key={item.href}
