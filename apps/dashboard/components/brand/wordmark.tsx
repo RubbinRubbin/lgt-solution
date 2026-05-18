@@ -2,13 +2,13 @@ import { cn } from '@/lib/cn';
 
 interface WordmarkProps {
   className?: string;
-  /** Variante: full = icona + LGT + ·SOLUTIONS · monogramma compatto */
+  /** Variante: full = icona + LGT + ·SOLUTION · monogramma compatto */
   variant?: 'full' | 'compact' | 'mono';
 }
 
 /**
  * Wordmark editoriale: monogramma circolare (LGT in serif) +
- * lockup orizzontale "Solutions". Sobrio, professionale.
+ * lockup orizzontale "Solution". Sobrio, professionale.
  */
 export function Wordmark({ className, variant = 'full' }: WordmarkProps) {
   if (variant === 'mono') {
@@ -24,7 +24,7 @@ export function Wordmark({ className, variant = 'full' }: WordmarkProps) {
             LGT
           </span>
           <span className="mt-0.5 font-sans text-[9px] font-medium uppercase tracking-eyebrow text-ink-400">
-            Solutions
+            Solution
           </span>
         </div>
       )}

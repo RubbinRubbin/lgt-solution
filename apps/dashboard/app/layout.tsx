@@ -22,10 +22,10 @@ const jetbrains = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: 'LGT Solutions',
-    template: '%s · LGT Solutions',
+    default: 'LGT Solution',
+    template: '%s · LGT Solution',
   },
-  description: 'Sistema operativo LGT Solutions — consulenza energetica e tutela clienti',
+  description: 'Sistema operativo LGT Solution — consulenza energetica e tutela clienti',
   robots: { index: false, follow: false },
 };
 

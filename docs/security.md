@@ -1,4 +1,4 @@
-# Sicurezza — LGT Solutions
+# Sicurezza — LGT Solution
 
 ## Principi
 

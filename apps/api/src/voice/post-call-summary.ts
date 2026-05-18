@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { callSummarySchema, type CallSummary } from '@lgt/shared/schemas';
 
-const SUMMARY_SYSTEM_PROMPT = `Sei un analista di chiamate commerciali per LGT Solutions (consulenza energetica).
+const SUMMARY_SYSTEM_PROMPT = `Sei un analista di chiamate commerciali per LGT Solution (consulenza energetica).
 Riceverai la trascrizione completa di una chiamata outbound. Devi produrre un riepilogo strutturato in JSON che rispetti ESATTAMENTE lo schema fornito.
 
 Linee guida:

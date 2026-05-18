@@ -21,7 +21,7 @@ export function Sidebar() {
     <aside className="hidden w-60 flex-shrink-0 border-r border-ink-100 bg-paper-100/40 lg:flex lg:flex-col">
       {/* Brand lockup */}
       <div className="flex h-16 items-center border-b border-ink-100 px-5">
-        <Link href="/dashboard" aria-label="LGT Solutions">
+        <Link href="/dashboard" aria-label="LGT Solution">
           <Wordmark variant="full" />
         </Link>
       </div>

@@ -1,8 +1,8 @@
 {
-  "name": "lgt-solutions",
+  "name": "lgt-solution",
   "version": "0.1.0",
   "private": true,
-  "description": "Sistema AI Vocale Outbound + Dashboard + Automazione per LGT Solutions",
+  "description": "Sistema AI Vocale Outbound + Dashboard + Automazione per LGT Solution",
   "packageManager": "pnpm@11.0.8",
   "engines": {
     "node": ">=22.13"

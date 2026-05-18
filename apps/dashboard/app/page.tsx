@@ -56,7 +56,7 @@ export default async function HomePage() {
           style={{ animationDelay: '120ms' }}
         >
           Liste contatti, voce clonata, bollette analizzate, solleciti automatici.
-          Tutto in un'unica piattaforma proprietaria di LGT Solutions, costruita
+          Tutto in un'unica piattaforma proprietaria di LGT Solution, costruita
           per chi tutela davvero il cliente.
         </p>
 
@@ -126,7 +126,7 @@ export default async function HomePage() {
       <footer className="mx-auto max-w-page px-6 py-10 md:px-10">
         <div className="flex flex-col items-start justify-between gap-4 text-[12px] text-ink-300 md:flex-row md:items-center">
           <p>
-            © {new Date().getFullYear()} LGT Solutions · Consulenza energetica e tutela
+            © {new Date().getFullYear()} LGT Solution · Consulenza energetica e tutela
             clienti
           </p>
           <p className="font-mono uppercase tracking-[0.14em]">

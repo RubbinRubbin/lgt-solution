@@ -46,7 +46,7 @@ export default async function SignInPage({
               LGT
             </span>
             <span className="ml-2 mt-2 font-sans text-[10px] font-medium uppercase tracking-eyebrow text-paper-300">
-              Solutions
+              Solution
             </span>
           </Link>
         </div>
@@ -61,7 +61,7 @@ export default async function SignInPage({
             <span className="italic text-paper-200">Ogni giorno, sotto controllo.</span>
           </p>
           <p className="mt-6 max-w-sm text-[14px] leading-relaxed text-paper-300">
-            L'accesso è riservato agli operatori autorizzati di LGT Solutions. Ogni
+            L'accesso è riservato agli operatori autorizzati di LGT Solution. Ogni
             sessione viene tracciata nell'audit log a fini GDPR.
           </p>
         </div>

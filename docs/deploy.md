@@ -1,4 +1,4 @@
-# Deploy — LGT Solutions
+# Deploy — LGT Solution
 
 ## Railway (produzione)
 

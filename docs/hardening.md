@@ -1,4 +1,4 @@
-# Hardening & Security checklist — LGT Solutions
+# Hardening & Security checklist — LGT Solution
 
 Riferimento operativo per il pre-go-live. Da rivedere ad ogni release maggiore.
 

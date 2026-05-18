@@ -1,4 +1,4 @@
-# Deploy su Railway — LGT Solutions
+# Deploy su Railway — LGT Solution
 
 Guida step-by-step per il primo deploy. Tempo: ~10 minuti.
 
@@ -10,9 +10,9 @@ Un solo project Railway con **5 risorse**:
 |---|---|---|
 | `postgres` | Database | Add-on Railway managed |
 | `redis` | Database | Add-on Railway managed |
-| `api` | Service | GitHub repo `lgt-solutions`, root `/` |
-| `worker` | Service | GitHub repo `lgt-solutions`, root `/` |
-| `dashboard` | Service | GitHub repo `lgt-solutions`, root `/` |
+| `api` | Service | GitHub repo `lgt-solution`, root `/` |
+| `worker` | Service | GitHub repo `lgt-solution`, root `/` |
+| `dashboard` | Service | GitHub repo `lgt-solution`, root `/` |
 
 Region consigliata: **EU West** (per GDPR — dati cliente in UE).
 
@@ -20,7 +20,7 @@ Region consigliata: **EU West** (per GDPR — dati cliente in UE).
 
 1. Vai su https://railway.com (account già fatto? bene; altrimenti signup con GitHub).
 2. **+ New Project** → **Empty Project**.
-3. Rinominalo `lgt-solutions`.
+3. Rinominalo `lgt-solution`.
 4. Settings → **Region**: scegli `eu-west`.
 
 ## Step 2 — Aggiungi Postgres + Redis
@@ -34,7 +34,7 @@ Railway esporrà automaticamente le variabili `DATABASE_URL`, `DATABASE_PUBLIC_U
 
 1. **+ Create** → **GitHub Repo**.
 2. Autorizza Railway ad accedere al tuo GitHub (se non l'hai già fatto).
-3. Seleziona `RubbinRubbin/lgt-solutions`.
+3. Seleziona `RubbinRubbin/lgt-solution`.
 4. Railway crea un service: rinominalo `api`.
 
 Ripeti per creare i service `worker` e `dashboard` dallo **stesso** repo.

@@ -6,13 +6,13 @@
 
 ## TL;DR
 
-Sistema AI vocale outbound + dashboard + automazione bollette per **LGT Solutions**
+Sistema AI vocale outbound + dashboard + automazione bollette per **LGT Solution**
 (consulenza energetica e tutela clienti, Palermo · cliente: **Giuseppe Luzzi**).
 Sviluppato per conto di **Altalogik** (offerta N. 154).
 
 **Stato (al 2026-05-11):**
 - 7 fasi su 7 completate, codice 100% scritto e testato
-- Repository GitHub: https://github.com/RubbinRubbin/lgt-solutions (privato)
+- Repository GitHub: https://github.com/RubbinRubbin/lgt-solution (privato)
 - Deploy live su Railway in **mock mode** (FORCE_MOCK_VOICE=true)
 - Dashboard, API, Worker tutti SUCCESS, healthcheck verde, DB raggiungibile
 - 13k+ LOC, 42 unit test verdi, typecheck verde su 5 pacchetti
@@ -43,8 +43,8 @@ Cose **non nel preventivo** che restano fuori scope (è OK così):
 | API | https://api-production-a1865.up.railway.app | Fastify, webhook Twilio/ElevenLabs |
 | API healthcheck | https://api-production-a1865.up.railway.app/healthz | Test rapido |
 | API readiness | https://api-production-a1865.up.railway.app/readyz | Verifica DB |
-| Railway dashboard | https://railway.com/project/e25c4795-9950-4944-b9b4-ef4650402998 | Project lgt-solutions |
-| GitHub | https://github.com/RubbinRubbin/lgt-solutions | main branch |
+| Railway dashboard | https://railway.com/project/e25c4795-9950-4944-b9b4-ef4650402998 | Project lgt-solution |
+| GitHub | https://github.com/RubbinRubbin/lgt-solution | main branch |
 
 Account: Railway = `matteoferrillo@gmail.com`, GitHub = `RubbinRubbin`.
 
@@ -217,7 +217,7 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
    (DKIM + SPF + DMARC). Su Railway worker (e dashboard per magic-link):
    ```
    RESEND_API_KEY=re_...
-   RESEND_FROM_EMAIL=noreply@lgt-solutions.it   # o dominio LGT verificato
+   RESEND_FROM_EMAIL=noreply@lgt-solution.it   # o dominio LGT verificato
    ```
 
 ### Priorità 4 — operativo continuativo
@@ -464,7 +464,7 @@ I 3 service sono indipendenti. Modifica solo dashboard? `railway up --service da
 
 ## Persone & ruoli
 
-- **Cliente finale**: Giuseppe Luzzi (LGT Solutions, Palermo)
+- **Cliente finale**: Giuseppe Luzzi (LGT Solution, Palermo)
 - **Sviluppatore (utente di Claude)**: Matteo Ferrillo (matteoferrillo@gmail.com)
 - **Sviluppato per conto di**: Altalogik (Advanced Technology & AI Engineering)
 - **Account GitHub**: RubbinRubbin (privato)

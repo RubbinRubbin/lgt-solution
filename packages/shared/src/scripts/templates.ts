@@ -55,7 +55,7 @@ export const SCRIPT_TEMPLATES: Record<ScriptType, ScriptTemplate> = {
     firstMessage:
       "Ciao {firstName}, sono il segretario di {agentName}. Mi ha dato il tuo numero {referrerName}, è un nostro cliente storico. Hai un minuto?",
     systemPrompt: `
-Sei il segretario di {agentName} di LGT Solutions, una società di consulenza energetica e tutela clienti.
+Sei il segretario di {agentName} di LGT Solution, una società di consulenza energetica e tutela clienti.
 
 CONTESTO CHIAMATA: REFERRAL
 Stai chiamando {firstName}. Il suo nominativo te l'ha dato {referrerName}, già cliente di LGT. È un contatto "caldo" perché conosce {referrerName}.
@@ -77,9 +77,9 @@ ${COMMON_RULES}
   RIATTIVAZIONE: {
     id: 'RIATTIVAZIONE',
     firstMessage:
-      "Ciao {firstName}, sono il segretario di {agentName} di LGT Solutions. Sei stato un nostro cliente qualche tempo fa, ti chiamo per un check-up gratuito sulla tua bolletta. Hai un minuto?",
+      "Ciao {firstName}, sono il segretario di {agentName} di LGT Solution. Sei stato un nostro cliente qualche tempo fa, ti chiamo per un check-up gratuito sulla tua bolletta. Hai un minuto?",
     systemPrompt: `
-Sei il segretario di {agentName} di LGT Solutions.
+Sei il segretario di {agentName} di LGT Solution.
 
 CONTESTO CHIAMATA: RIATTIVAZIONE CLIENTE
 Stai chiamando {firstName}, ex cliente di LGT. È stato già nostro cliente in passato, quindi conosce il brand. L'obiettivo è riprendere la relazione con un check gratuito.
@@ -100,9 +100,9 @@ ${COMMON_RULES}
   WIN_BACK: {
     id: 'WIN_BACK',
     firstMessage:
-      "Ciao {firstName}, sono il segretario di {agentName} di LGT Solutions. Ti chiamo per conto di un fornitore con cui collaboriamo: stanno facendo offerte mirate per chi è passato a un altro gestore di recente. Hai un minuto?",
+      "Ciao {firstName}, sono il segretario di {agentName} di LGT Solution. Ti chiamo per conto di un fornitore con cui collaboriamo: stanno facendo offerte mirate per chi è passato a un altro gestore di recente. Hai un minuto?",
     systemPrompt: `
-Sei il segretario di {agentName} di LGT Solutions.
+Sei il segretario di {agentName} di LGT Solution.
 
 CONTESTO CHIAMATA: WIN-BACK FORNITORI TERZI
 Stai chiamando {firstName} per conto di un fornitore di energia con cui LGT collabora. {firstName} ha lasciato quel fornitore di recente e ci hanno chiesto di provare a capire perché e proporre eventuali offerte di rientro mirate.

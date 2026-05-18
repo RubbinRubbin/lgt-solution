@@ -1,6 +1,6 @@
-# LGT Solutions — Sistema AI Vocale + Dashboard + Automazione
+# LGT Solution — Sistema AI Vocale + Dashboard + Automazione
 
-Sistema integrato per LGT Solutions (Consulenza Energetica e Tutela Clienti):
+Sistema integrato per LGT Solution (Consulenza Energetica e Tutela Clienti):
 
 1. **Modulo 1** — Agente AI vocale outbound con voce clonata (ElevenLabs Conversational Agents + Twilio)
 2. **Dashboard di controllo** brandizzata LGT (Next.js 15)
@@ -87,4 +87,4 @@ Vedi `docs/deploy.md` (Railway + GitHub Actions).
 
 ## Licenza
 
-Codice proprietario di LGT Solutions. Tutti i diritti riservati.
+Codice proprietario di LGT Solution. Tutti i diritti riservati.

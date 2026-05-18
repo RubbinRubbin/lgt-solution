@@ -1,4 +1,4 @@
-# Architettura — LGT Solutions
+# Architettura — LGT Solution
 
 ## Vista d'insieme
 
