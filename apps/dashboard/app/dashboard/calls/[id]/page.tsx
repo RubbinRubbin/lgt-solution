@@ -185,10 +185,7 @@ export default async function CallDetailPage({
             </div>
           )}
           {call.appointment && (
-            <Link
-              href={`/dashboard/calls/${call.id}`}
-              className="surface block rounded-2xl p-5 transition-colors hover:bg-paper-100/40"
-            >
+            <div className="surface block rounded-2xl p-5">
               <p className="eyebrow mb-2">Appuntamento</p>
               <div className="flex items-center gap-2 text-ink-700">
                 <CalendarCheck className="h-4 w-4 text-success-600" strokeWidth={1.75} />
@@ -205,7 +202,7 @@ export default async function CallDetailPage({
               <p className="mt-1 font-mono text-[11px] uppercase tracking-eyebrow text-ink-400">
                 {call.appointment.status}
               </p>
-            </Link>
+            </div>
           )}
         </section>
       )}

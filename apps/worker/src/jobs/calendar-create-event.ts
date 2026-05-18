@@ -63,14 +63,23 @@ export async function processCalendarCreateEvent(
 
   // Persisti il token aggiornato dopo refresh (refreshAccessToken_)
   oauth2.on('tokens', (tokens) => {
-    void prisma.account.update({
-      where: { id: account.id },
-      data: {
-        access_token: tokens.access_token ?? account.access_token,
-        ...(tokens.refresh_token ? { refresh_token: tokens.refresh_token } : {}),
-        expires_at: tokens.expiry_date ? Math.floor(tokens.expiry_date / 1000) : account.expires_at,
-      },
-    });
+    prisma.account
+      .update({
+        where: { id: account.id },
+        data: {
+          access_token: tokens.access_token ?? account.access_token,
+          ...(tokens.refresh_token ? { refresh_token: tokens.refresh_token } : {}),
+          expires_at: tokens.expiry_date
+            ? Math.floor(tokens.expiry_date / 1000)
+            : account.expires_at,
+        },
+      })
+      .catch((err: Error) =>
+        logger.error(
+          { accountId: account.id, err: err.message },
+          'failed to persist refreshed Google token',
+        ),
+      );
   });
 
   const calendar = google.calendar({ version: 'v3', auth: oauth2 });
@@ -108,14 +117,17 @@ export async function processCalendarCreateEvent(
     },
   });
 
-  const eventId = res.data.id ?? null;
-  if (eventId) {
-    await prisma.appointment.update({
-      where: { id: appt.id },
-      data: { googleEventId: eventId, status: 'SCHEDULED' },
-    });
+  const eventId = res.data.id;
+  if (!eventId) {
+    // Senza eventId non possiamo persistere l'idempotenza: meglio fallire e
+    // far ritentare BullMQ (attempts:5) che chiudere "ok" e ricreare al retry.
+    throw new Error(`Google Calendar did not return an eventId for appointment ${appt.id}`);
   }
+  await prisma.appointment.update({
+    where: { id: appt.id },
+    data: { googleEventId: eventId, status: 'SCHEDULED' },
+  });
 
   logger.info({ appointmentId, eventId }, 'calendar event created');
-  return { eventId: eventId ?? undefined };
+  return { eventId };
 }

@@ -94,8 +94,7 @@ logger.info({ queues: workers.map((w) => w.name) }, 'worker started');
 async function shutdown(signal: string): Promise<void> {
   logger.warn({ signal }, 'shutting down workers');
   await Promise.all(workers.map((w) => w.close()));
-  await dialQueue.close();
-  await recallQueue.close();
+  await Promise.all([dialQueue.close(), recallQueue.close(), reminderQueue.close()]);
   await connection.quit();
   process.exit(0);
 }

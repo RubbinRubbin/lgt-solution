@@ -16,18 +16,44 @@ export interface RecallJobData {
 const MAX_ATTEMPTS = 4;
 const DELAYS_MS = [30 * 60_000, 2 * 3_600_000, 24 * 3_600_000, 72 * 3_600_000];
 
+const WEEKDAY_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+/**
+ * Estrae giorno-della-settimana (0=dom..6=sab) e ora (0-23) in fuso Europe/Rome.
+ * Usa Intl così CET/CEST (DST) è gestito automaticamente dall'engine.
+ */
+function romeParts(d: Date): { weekday: number; hour: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Rome',
+    weekday: 'short',
+    hour: 'numeric',
+    hour12: false,
+  }).formatToParts(d);
+  const wd = parts.find((p) => p.type === 'weekday')?.value ?? 'Sun';
+  const hourRaw = parseInt(parts.find((p) => p.type === 'hour')?.value ?? '0', 10);
+  return { weekday: WEEKDAY_INDEX[wd] ?? 0, hour: hourRaw % 24 /* "24" a mezzanotte */ };
+}
+
 /** Sposta avanti `at` finché non cade in fascia oraria consentita (timezone Europe/Rome). */
 function nextAllowedSlot(at: Date): Date {
   const d = new Date(at);
-  // domenica = 0
-  while (true) {
-    const day = d.getUTCDay(); // approssimazione UTC ok per filtri grossolani
-    const hourRome = (d.getUTCHours() + 1) % 24; // CET (semplificazione: ignoriamo DST)
-    if (day !== 0 && ((hourRome >= 9 && hourRome < 13) || (hourRome >= 15 && hourRome < 19))) {
-      return d;
-    }
+  // domenica = 0. Bound difensivo: max ~3 settimane di step da 30min.
+  for (let i = 0; i < 1000; i++) {
+    const { weekday, hour } = romeParts(d);
+    const inMorning = hour >= 9 && hour < 13;
+    const inAfternoon = hour >= 15 && hour < 19;
+    if (weekday !== 0 && (inMorning || inAfternoon)) return d;
     d.setUTCMinutes(d.getUTCMinutes() + 30);
   }
+  return d;
 }
 
 export async function processRecall(

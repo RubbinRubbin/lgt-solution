@@ -22,7 +22,9 @@ export async function processBatchDial(
   logger: pino.Logger,
 ): Promise<{ enqueued: number; skipped: number }> {
   const { listId, scriptType, callsPerMinute = 30 } = job.data;
-  const intervalMs = Math.floor(60_000 / callsPerMinute);
+  // Difensivo: job data malformato (0, negativo, NaN) farebbe delay = NaN/Infinity
+  const rate = Number.isFinite(callsPerMinute) && callsPerMinute > 0 ? callsPerMinute : 30;
+  const intervalMs = Math.floor(60_000 / rate);
 
   const list = await prisma.contactList.findUnique({
     where: { id: listId },
