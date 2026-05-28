@@ -1,11 +1,15 @@
 """
-Guida cliente Luzzi - versione telegrafica.
+Guida cliente Luzzi - versione con testo del cliente + screenshot reali.
 
-Stile: solo elenchi puntati / numerati. Niente discorsi. Per ogni passo,
-un'azione concreta + (opzionale) box screenshot della UI reale.
+Rispetta il testo che il cliente (utente Matteo) ha gia rielaborato a mano
+nella versione precedente del PDF. Migliora la formattazione (header
+brand, layout Calendar, no pagine bianche, numerazione) e aggiunge
+Google come 5o account.
 
-I loghi delle aziende sono scaricati in assets_guida/ e incorporati come
-icone di sezione.
+Screenshot Twilio/ElevenLabs/Anthropic estratti dal PDF del cliente:
+  assets_guida/shot_twilio.png
+  assets_guida/shot_elevenlabs.png
+  assets_guida/shot_anthropic.png
 
 Output: "Guida Cliente Luzzi - Cosa serve.pdf"
 """
@@ -30,8 +34,13 @@ LOGO = {
     "elevenlabs": os.path.join(ASSETS, "elevenlabs_256.png"),
     "anthropic":  os.path.join(ASSETS, "anthropic_256.png"),
     "resend":     os.path.join(ASSETS, "resend_256.png"),
-    "calendar":   os.path.join(ASSETS, "google_calendar.png"),
     "google":     os.path.join(ASSETS, "google_256.png"),
+    "calendar":   os.path.join(ASSETS, "google_calendar.png"),
+}
+SHOT = {
+    "twilio":     os.path.join(ASSETS, "shot_twilio.png"),
+    "elevenlabs": os.path.join(ASSETS, "shot_elevenlabs.png"),
+    "anthropic":  os.path.join(ASSETS, "shot_anthropic.png"),
 }
 
 # --- Palette ---
@@ -49,7 +58,6 @@ BLUE   = colors.HexColor("#2563EB")
 
 styles = getSampleStyleSheet()
 
-# --- Tipografia ---
 TITLE = ParagraphStyle("TITLE", parent=styles["Heading1"], fontName="Helvetica-Bold",
                        fontSize=26, leading=30, textColor=INK, spaceAfter=6, alignment=TA_LEFT)
 SUBTITLE = ParagraphStyle("SUB", parent=styles["BodyText"], fontName="Helvetica",
@@ -64,21 +72,21 @@ STEP = ParagraphStyle("STEP", parent=P, fontSize=10.5, leading=14, spaceAfter=3,
 EYE = ParagraphStyle("EYE", parent=styles["BodyText"], fontName="Helvetica-Bold",
                      fontSize=9, leading=12, textColor=BRAND, spaceAfter=2)
 SMALL = ParagraphStyle("SMALL", parent=P, fontSize=9, leading=12, textColor=GREY2)
-SHOT_LABEL = ParagraphStyle("SHOT_LABEL", parent=P, fontName="Helvetica-Bold",
-                            fontSize=9, leading=12, textColor=BLUE, alignment=TA_CENTER,
-                            spaceBefore=1, spaceAfter=1)
-SHOT_DESC = ParagraphStyle("SHOT_DESC", parent=P, fontSize=9, leading=11,
-                           textColor=GREY, alignment=TA_CENTER, spaceAfter=1)
+CAP = ParagraphStyle("CAP", parent=P, fontSize=9, leading=12, textColor=GREY2,
+                     alignment=TA_CENTER, spaceBefore=3)
 
 
 def header_footer(canv, doc):
     canv.saveState()
     canv.setStrokeColor(LIGHT); canv.setLineWidth(0.5)
     canv.line(2 * cm, A4[1] - 1.5 * cm, A4[0] - 2 * cm, A4[1] - 1.5 * cm)
+    # Brand bold + separator + tagline regular, con spaziatura corretta
     canv.setFont("Helvetica-Bold", 8); canv.setFillColor(GREY)
-    canv.drawString(2 * cm, A4[1] - 1.2 * cm, "ALTALOGIK")
+    brand = "ALTALOGIK"
+    canv.drawString(2 * cm, A4[1] - 1.2 * cm, brand)
+    w = canv.stringWidth(brand, "Helvetica-Bold", 8)
     canv.setFont("Helvetica", 8)
-    canv.drawString(3.4 * cm, A4[1] - 1.2 * cm,
+    canv.drawString(2 * cm + w + 6, A4[1] - 1.2 * cm,
                     "\xb7  LGT Solution \xb7 Guida per il cliente")
     canv.line(2 * cm, 1.5 * cm, A4[0] - 2 * cm, 1.5 * cm)
     canv.setFont("Helvetica", 8); canv.setFillColor(GREY)
@@ -116,11 +124,11 @@ def info(body, color=BLUE):
     return t
 
 
-def num(items):
+def num(items, start=1):
     return ListFlowable(
-        [ListItem(Paragraph(t, STEP), leftIndent=16, value=i + 1) for i, t in enumerate(items)],
+        [ListItem(Paragraph(t, STEP), leftIndent=16, value=i + start) for i, t in enumerate(items)],
         bulletType="1", bulletColor=BRAND, leftIndent=22,
-        bulletFontName="Helvetica-Bold", bulletFontSize=10.5,
+        bulletFontName="Helvetica-Bold", bulletFontSize=10.5, start=start,
     )
 
 
@@ -131,32 +139,20 @@ def bul(items, color=BRAND):
     )
 
 
-def shot(code, desc, h=4.0):
-    inner = [Paragraph(f"<b>SCREENSHOT \xb7 {code}</b>", SHOT_LABEL),
-             Paragraph(desc, SHOT_DESC)]
-    t = Table([[inner]], colWidths=[A4[0] - 4 * cm], rowHeights=[h * cm])
-    t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFF")),
-        ("BOX", (0, 0), (-1, -1), 1.0, BLUE),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ALIGN",  (0, 0), (-1, -1), "CENTER"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-    ]))
-    return t
+def consegna(items):
+    body = "<br/>".join([f"• {x}" for x in items])
+    return card("Quando hai finito mandami:", body, GREEN)
 
 
 def section_with_logo(eyebrow, title_text, logo_key, subtitle=None):
-    """Intestazione di sezione con logo del servizio a sinistra."""
     try:
         img = Image(LOGO[logo_key], width=1.5 * cm, height=1.5 * cm)
     except Exception:
         img = Paragraph("", P)
-    left = img
     right = [Paragraph(eyebrow, EYE), Paragraph(title_text, H1)]
     if subtitle:
         right.append(Paragraph(subtitle, SMALL))
-    t = Table([[left, right]], colWidths=[2.2 * cm, A4[0] - 4 * cm - 2.2 * cm])
+    t = Table([[img, right]], colWidths=[2.2 * cm, A4[0] - 4 * cm - 2.2 * cm])
     t.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
@@ -167,10 +163,20 @@ def section_with_logo(eyebrow, title_text, logo_key, subtitle=None):
     return t
 
 
-def consegna(items):
-    """Box verde con 'Cosa mi mandi a fine sezione'."""
-    body = "<br/>".join([f"• {x}" for x in items])
-    return card("Quando hai finito mandami:", body, GREEN)
+def screenshot(key, max_w_cm=16, max_h_cm=9):
+    """Inserisce uno screenshot reale, scalato per stare nei limiti dati,
+    mantenendo l'aspect ratio."""
+    import PIL.Image
+    p = SHOT[key]
+    with PIL.Image.open(p) as im:
+        iw, ih = im.size
+    # scale to fit box
+    ratio = min(max_w_cm * cm / iw, max_h_cm * cm / ih)
+    w = iw * ratio
+    h = ih * ratio
+    img = Image(p, width=w, height=h)
+    img.hAlign = "CENTER"
+    return img
 
 
 # ============================================================
@@ -187,7 +193,9 @@ def build():
     )
     s = []
 
-    # ---------- COPERTINA ----------
+    # ============================================================
+    # PAGINA 1 - COPERTINA  (testo del cliente, no index, no legenda)
+    # ============================================================
     s.append(Spacer(1, 1.2 * cm))
     s.append(Paragraph("PER GIUSEPPE LUZZI \xb7 LGT SOLUTION", EYE))
     s.append(Paragraph("Cosa devi mandarmi", TITLE))
@@ -197,58 +205,24 @@ def build():
 
     s.append(card("Le 5 cose, in fila",
                   "<b>1.</b> Registrare la tua voce (5-10 min).<br/>"
-                  "<b>2.</b> Aprire 4 account: Twilio, ElevenLabs, Anthropic, Resend.<br/>"
+                  "<b>2.</b> Aprire 5 account: Twilio, ElevenLabs, Anthropic, Resend, Google.<br/>"
                   "<b>3.</b> Lista clienti in Excel (4 colonne).<br/>"
                   "<b>4.</b> Numero di emergenza per il trasferimento chiamata.<br/>"
-                  "<b>5.</b> Login dashboard + 1 clic 'Collega Google Calendar'.",
-                  BRAND))
-
-    s.append(Spacer(1, 0.3 * cm))
-    s.append(Paragraph("Regole valide per tutto", H2))
-    s.append(bul([
-        "Stessa <b>email aziendale</b> sui 4 siti.",
-        "<b>Carta aziendale</b> sempre a portata di mano.",
-        "Per ogni sito annota su un foglio: <b>nome sito \xb7 email \xb7 password</b>.",
-        "Password me le mandi via <b>WhatsApp</b> o servizio cifrato. Mai email normale.",
-        "Se non capisci una cosa: <b>fermati e scrivimi</b>. Non indovinare.",
-    ]))
-
-    s.append(Spacer(1, 0.3 * cm))
-    s.append(card("Legenda riquadri",
-                  "<b>verde</b> = cosa mandarmi  \xb7  "
-                  "<b>arancione</b> = attenzione  \xb7  "
-                  "<b>azzurro</b> = qui va lo screenshot  \xb7  "
-                  "<b>grigio</b> = nota",
+                  "<b>5.</b> Un clic per autorizzare Google Calendar.",
                   BRAND))
 
     s.append(Spacer(1, 0.4 * cm))
-    s.append(Paragraph("Indice", H2))
-    indice = [
-        ("Parte 1", "Voce - registrazione", "p. 2"),
-        ("Parte 2", "I 4 account", "p. 3"),
-        ("  2.1", "Twilio", "p. 4"),
-        ("  2.2", "ElevenLabs", "p. 5"),
-        ("  2.3", "Anthropic", "p. 6"),
-        ("  2.4", "Resend", "p. 7"),
-        ("Parte 3", "Lista clienti Excel", "p. 8"),
-        ("Parte 4", "Numero di emergenza", "p. 9"),
-        ("Parte 5", "Google Calendar", "p. 9"),
-        ("Parte 6", "Checklist finale", "p. 10"),
-    ]
-    rows = [[Paragraph(f"<b>{a}</b>", P), Paragraph(b, P),
-             Paragraph(f'<font color="#6B7280">{c}</font>', P)] for a, b, c in indice]
-    t = Table(rows, colWidths=[2.5 * cm, 11 * cm, 3 * cm])
-    t.setStyle(TableStyle([
-        ("LINEBELOW", (0, 0), (-1, -2), 0.3, LIGHT),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 3),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    s.append(Paragraph("Regole valide per tutto", H2))
+    s.append(bul([
+        "Stessa <b>email aziendale</b> sui 4 siti commerciali (Twilio, ElevenLabs, Anthropic, Resend). Per Google serve un Gmail dedicato.",
+        "<b>Carta aziendale</b> sempre a portata di mano.",
+        "Per ogni sito annota su un foglio: <b>nome sito \xb7 email \xb7 password</b>.",
+        "Password me le mandi via <b>WhatsApp</b>.",
     ]))
-    s.append(t)
 
-    # ---------- PARTE 1 - VOCE ----------
+    # ============================================================
+    # PAGINA 2 - PARTE 1 VOCE  (identica a quella del cliente)
+    # ============================================================
     s.append(PageBreak())
     s.append(Paragraph("PARTE 1", EYE))
     s.append(Paragraph("Registrare la tua voce", H1))
@@ -280,10 +254,12 @@ def build():
         "<b>File audio</b> .m4a o .mp3 da 5-10 minuti, voce pulita.",
     ]))
 
-    # ---------- PARTE 2 - INTRO 4 ACCOUNT ----------
+    # ============================================================
+    # PAGINA 3 - PARTE 2 INTRO  (5 account ora, con Google)
+    # ============================================================
     s.append(PageBreak())
     s.append(Paragraph("PARTE 2", EYE))
-    s.append(Paragraph("I 4 account", H1))
+    s.append(Paragraph("I 5 account", H1))
 
     s.append(Paragraph("A cosa servono", H2))
     rows = [
@@ -299,6 +275,9 @@ def build():
         [Image(LOGO["resend"], width=0.9*cm, height=0.9*cm),
          Paragraph("<b>Resend</b>", P),
          Paragraph("le email - solleciti automatici ai clienti", P)],
+        [Image(LOGO["google"], width=0.9*cm, height=0.9*cm),
+         Paragraph("<b>Google</b>", P),
+         Paragraph("l'agenda - calendario condiviso per gli appuntamenti", P)],
     ]
     t = Table(rows, colWidths=[1.4*cm, 3.0*cm, A4[0] - 4*cm - 4.4*cm])
     t.setStyle(TableStyle([
@@ -314,7 +293,7 @@ def build():
     s.append(t)
 
     s.append(Spacer(1, 0.3 * cm))
-    s.append(Paragraph("Cosa fai (sempre questi 4 passi)", H2))
+    s.append(Paragraph("Cosa fai (sempre questi 4 passi su tutte le piattaforme)", H2))
     s.append(num([
         "Apri il sito.",
         "Ti registri con email aziendale + password forte.",
@@ -336,10 +315,13 @@ def build():
                   "Twilio: ~1 € numero + chiamate a consumo (~0,03 €/min)  \xb7  "
                   "ElevenLabs: ~22 $ (piano Creator)  \xb7  "
                   "Anthropic: a consumo (~1 cent / chiamata)  \xb7  "
-                  "Resend: gratis fino a 3.000 email/mese.",
+                  "Resend: gratis fino a 3.000 email/mese  \xb7  "
+                  "Google: gratis.",
                   BRAND))
 
-    # ---------- 2.1 TWILIO ----------
+    # ============================================================
+    # PAGINA 4 - PARTE 2.1 TWILIO  (testo del cliente + screenshot reale)
+    # ============================================================
     s.append(PageBreak())
     s.append(section_with_logo("PARTE 2.1", "Twilio - il telefono",
                                "twilio",
@@ -348,38 +330,36 @@ def build():
     s.append(Paragraph("Azioni", H2))
     s.append(num([
         "Vai su <b>twilio.com</b>.",
-        "Clicca <b>Sign up</b> in alto a destra.",
-    ]))
-    s.append(shot("TW-01", "Homepage twilio.com - pulsante 'Sign up' in alto a destra"))
-
-    s.append(num([
+        "Clicca <b>Start for free</b>",
         "Compila: <b>nome</b>, <b>cognome</b>, <b>email aziendale</b>, <b>password</b>.",
-        "<b>Annota email + password</b> sul foglio.",
+        "<b>Annota email + password</b> sul foglio",
         "Conferma email (clicca il link arrivato in casella).",
-    ]))
-    s.append(shot("TW-02", "Form registrazione Twilio: nome / cognome / email / password"))
-
-    s.append(num([
         "Inserisci <b>numero cellulare</b> (con +39).",
         "Inserisci il <b>codice SMS</b> ricevuto.",
-    ]))
-    s.append(shot("TW-03", "Pagina 'Verify your phone number' - campo numero italiano"))
-
-    s.append(num([
         "Risposte al questionario iniziale: <i>Voice / Make outbound calls / "
         "Italian / Business</i>. Salta se puoi.",
-        "Cerca <b>Upgrade</b> in alto a destra (o menu <b>Admin → Billing</b>).",
-        "Inserisci <b>carta aziendale</b> + dati LGT Solution.",
-        "Carica <b>20 $</b> di credito iniziale.",
     ]))
-    s.append(shot("TW-04", "Console Twilio con badge 'Trial' + pagina Billing con form carta", h=4.5))
 
+    s.append(Spacer(1, 0.2 * cm))
+    s.append(screenshot("twilio", max_w_cm=16, max_h_cm=8))
+    s.append(Paragraph("Schermata Twilio dopo il primo accesso.", CAP))
+
+    s.append(Spacer(1, 0.2 * cm))
+    s.append(num([
+        "Cerca <b>Upgrade</b> o menu <b>Admin → Billing</b>.",
+        "Inserisci <b>carta aziendale</b> + dati LGT Solution.",
+        "Carica <b>20 $</b> di credito iniziale",
+    ], start=9))
+
+    s.append(Spacer(1, 0.2 * cm))
     s.append(consegna([
         "<b>Email</b> usata su twilio.com",
         "<b>Password</b> scelta",
     ]))
 
-    # ---------- 2.2 ELEVENLABS ----------
+    # ============================================================
+    # PAGINA 5 - PARTE 2.2 ELEVENLABS
+    # ============================================================
     s.append(PageBreak())
     s.append(section_with_logo("PARTE 2.2", "ElevenLabs - la voce",
                                "elevenlabs",
@@ -387,8 +367,7 @@ def build():
 
     s.append(card("Attenzione - NO piano gratis",
                   "Il piano <b>Free</b> non clona le voci. Devi prendere "
-                  "il piano <b>Creator</b> (~22 $/mese). Se non sei sicuro: "
-                  "<b>fermati prima di pagare</b> e scrivimi.", SUN))
+                  "il piano <b>Creator</b> (~22 $/mese).", SUN))
 
     s.append(Paragraph("Azioni", H2))
     s.append(num([
@@ -397,23 +376,28 @@ def build():
         "Email aziendale (stessa di Twilio) + password forte. <b>Annota.</b>",
         "Conferma email.",
     ]))
-    s.append(shot("EL-01", "Homepage elevenlabs.io + form registrazione"))
 
+    s.append(Spacer(1, 0.2 * cm))
+    s.append(screenshot("elevenlabs", max_w_cm=16, max_h_cm=8.5))
+    s.append(Paragraph("Schermata ElevenLabs: cliccare l'icona profilo in alto a destra → Subscription.", CAP))
+
+    s.append(Spacer(1, 0.2 * cm))
     s.append(num([
-        "In alto a destra: <b>icona profilo</b> → <b>Subscription</b>.",
+        "In alto a destra: <b>icona profilo → Subscription</b>.",
         "Scegli il piano <b>Creator</b> (~22 $).",
         "Inserisci <b>carta aziendale</b> + dati LGT Solution.",
-        "<b>NO Free.</b>",
-    ]))
-    s.append(shot("EL-02", "Pagina piani ElevenLabs - evidenziato il piano 'Creator' (NON Free)", h=4.5))
+    ], start=5))
 
+    s.append(Spacer(1, 0.2 * cm))
     s.append(consegna([
         "<b>Email</b> usata su elevenlabs.io",
         "<b>Password</b> scelta",
         "Conferma: <b>'ho preso il piano Creator'</b>",
     ]))
 
-    # ---------- 2.3 ANTHROPIC ----------
+    # ============================================================
+    # PAGINA 6 - PARTE 2.3 ANTHROPIC
+    # ============================================================
     s.append(PageBreak())
     s.append(section_with_logo("PARTE 2.3", "Anthropic - l'intelligenza",
                                "anthropic",
@@ -426,23 +410,27 @@ def build():
         "Email aziendale + password forte. <b>Annota.</b>",
         "Conferma email.",
     ]))
-    s.append(shot("AN-01", "Pagina console.anthropic.com con 'Sign up' + form registrazione"))
 
+    s.append(Spacer(1, 0.2 * cm))
+    s.append(screenshot("anthropic", max_w_cm=14, max_h_cm=10))
+    s.append(Paragraph("Console Anthropic: in basso a sinistra il pulsante \"Aggiungi fondi\".", CAP))
+
+    s.append(Spacer(1, 0.2 * cm))
     s.append(num([
-        "In basso a sinistra: clicca sulla tua <b>iniziale</b> → menu.",
-        "Clicca <b>Billing</b>.",
-        "Clicca <b>Add credit</b> (Aggiungi credito).",
+        "In basso a sinistra: clicca su <b>aggiungi fondi</b>",
         "Carta aziendale → <b>20 $</b>.",
-    ]))
-    s.append(shot("AN-02", "Console Anthropic - menu utente con 'Billing' + pagina Billing con 'Add credit'", h=4.5))
+    ], start=5))
 
+    s.append(Spacer(1, 0.2 * cm))
     s.append(consegna([
         "<b>Email</b> usata su console.anthropic.com",
         "<b>Password</b> scelta",
         "Conferma: <b>'ho caricato 20 $ di credito'</b>",
     ]))
 
-    # ---------- 2.4 RESEND ----------
+    # ============================================================
+    # PAGINA 7 - PARTE 2.4 RESEND
+    # ============================================================
     s.append(PageBreak())
     s.append(section_with_logo("PARTE 2.4", "Resend - le email",
                                "resend",
@@ -451,13 +439,13 @@ def build():
     s.append(Paragraph("Azioni", H2))
     s.append(num([
         "Vai su <b>resend.com</b>.",
-        "Clicca <b>Sign up</b> in alto a destra.",
+        "Clicca <b>get started</b> in alto a destra.",
         "Email aziendale + password forte. <b>Annota.</b>",
         "Conferma email.",
         "Se ti chiede carta: <b>carta aziendale</b>. Se non te la chiede: salta.",
     ]))
-    s.append(shot("RE-01", "Homepage resend.com + form registrazione"))
 
+    s.append(Spacer(1, 0.2 * cm))
     s.append(consegna([
         "<b>Email</b> usata su resend.com",
         "<b>Password</b> scelta",
@@ -473,7 +461,50 @@ def build():
                   "insieme (~10 €/anno).",
                   SUN))
 
-    # ---------- PARTE 3 - LISTA ----------
+    # ============================================================
+    # PAGINA 8 - PARTE 2.5 GOOGLE  (NUOVA)
+    # ============================================================
+    s.append(PageBreak())
+    s.append(section_with_logo("PARTE 2.5", "Google - l'agenda",
+                               "google",
+                               "Account Gmail dedicato a LGT Solution. Serve per il calendario degli appuntamenti."))
+
+    s.append(card("Importante",
+                  "<b>NON</b> usare il tuo Gmail personale. Crea un account "
+                  "<b>nuovo</b>, dedicato a LGT Solution (es. "
+                  "<i>lgt.solution.appuntamenti@gmail.com</i>). "
+                  "Cos\xec gli appuntamenti restano separati dalle tue cose "
+                  "personali.", SUN))
+
+    s.append(Paragraph("Azioni", H2))
+    s.append(num([
+        "Vai su <b>accounts.google.com</b>.",
+        "Clicca <b>Crea account</b> → <b>Per uso personale</b>.",
+        "Compila: <b>nome</b>, <b>cognome</b>, data di nascita, genere.",
+        "Scegli un <b>indirizzo Gmail</b> dedicato (es. "
+        "<i>lgt.solution@gmail.com</i>) e una <b>password forte</b>. "
+        "<b>Annota.</b>",
+        "Inserisci <b>numero cellulare</b> per il recupero (consigliato).",
+        "Accetta i termini e crea l'account.",
+        "Apri <b>calendar.google.com</b> e accedi col nuovo account: "
+        "verifica che si apra senza errori. Cos\xec sai che il calendario \xe8 attivo.",
+    ]))
+
+    s.append(Spacer(1, 0.2 * cm))
+    s.append(consegna([
+        "<b>Indirizzo Gmail</b> creato (es. lgt.solution@gmail.com)",
+        "<b>Password</b> scelta",
+    ]))
+
+    s.append(Spacer(1, 0.2 * cm))
+    s.append(info(
+        "Niente carta di credito: Gmail \xe8 gratis. La configurazione di "
+        "Google Cloud (chiavi API per il calendario) la faccio io a partire "
+        "da questo account.", BLUE))
+
+    # ============================================================
+    # PAGINA 9 - PARTE 3 LISTA CLIENTI
+    # ============================================================
     s.append(PageBreak())
     s.append(Paragraph("PARTE 3", EYE))
     s.append(Paragraph("Lista clienti Excel", H1))
@@ -508,9 +539,7 @@ def build():
         ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
     ]))
     s.append(t)
-    s.append(Paragraph("Esempio: cos\xec deve apparire il file aperto in Excel.",
-                       ParagraphStyle("CAP", parent=P, fontSize=9, textColor=GREY2,
-                                      alignment=TA_CENTER, spaceBefore=3)))
+    s.append(Paragraph("Esempio: cos\xec deve apparire il file aperto in Excel.", CAP))
 
     s.append(Spacer(1, 0.2 * cm))
     s.append(Paragraph("Regole sulle colonne", H2))
@@ -534,7 +563,9 @@ def build():
         "Nome consigliato: <i>lista-clienti-AAAA-MM.csv</i>",
     ]))
 
-    # ---------- PARTE 4 - NUMERO EMERGENZA ----------
+    # ============================================================
+    # PAGINA 10 - PARTE 4 EMERGENZA + PARTE 5 CALENDAR
+    # ============================================================
     s.append(PageBreak())
     s.append(Paragraph("PARTE 4", EYE))
     s.append(Paragraph("Numero di emergenza", H1))
@@ -571,104 +602,43 @@ def build():
         "<b>Numero/i</b> di destinazione del trasferimento",
     ]))
 
-    # ---------- PARTE 5 - GOOGLE CALENDAR ----------
-    s.append(Spacer(1, 0.5 * cm))
-    s.append(section_with_logo("PARTE 5", "Google Calendar",
-                               "calendar",
-                               "Da fare DENTRO la dashboard, dopo che ti ho dato le credenziali admin. Quando l'agente fissa appuntamenti, te li scrive in agenda."))
+    # ============================================================
+    # PAGINA 11 - PARTE 5 GOOGLE CALENDAR
+    # ============================================================
+    s.append(PageBreak())
+    s.append(section_with_logo("PARTE 5", "Google Calendar", "calendar",
+                               "Un clic per autorizzare. Quando l'agente fissa appuntamenti, te li scrive in agenda."))
 
-    s.append(Paragraph("Prerequisiti (li preparo io)", H2))
-    s.append(bul([
-        "Dashboard live + le tue credenziali admin (<i>admin@lgt.it</i> / password).",
-        "Avviso da me che il flusso \xe8 pronto.",
-    ]))
+    s.append(info(
+        "<b>Prerequisiti</b><br/>"
+        "Le tue credenziali admin (<i>admin@lgt.it</i> / password).<br/>"
+        "Tutto nella tua dashboard (il link e le credenziali le hai su WhatsApp).",
+        BLUE))
 
-    s.append(Paragraph("Azioni (tutto in dashboard)", H2))
+    s.append(Paragraph("Azioni", H2))
     s.append(num([
         "Apri <b>dashboard-production-9163.up.railway.app</b>.",
         "Login con email + password admin.",
-        "Nella home: vedi una <b>card arancione</b> 'Google Calendar non collegato'. "
+        "Nella home: vedi una card arancione 'Google Calendar non collegato'. "
         "Clicca <b>Collega Google Calendar</b>.",
-        "Si apre Google: scegli l'<b>account Google</b> con il tuo calendario di lavoro.",
-        "Schermata consenso \xe2 verifica chieda solo <b>Calendar</b> \xe2 "
+        "Si apre Google: scegli l'account Google con il tuo calendario di lavoro "
+        "(il Gmail creato alla Parte 2.5).",
+        "Schermata consenso → verifica chieda solo <b>Calendar</b> → "
         "clicca <b>Consenti</b>.",
         "Torni in dashboard: la card diventa <b>verde</b>, scritta "
-        "'Google Calendar collegato'. Fatto.",
+        "'Google Calendar collegato'. <b>Fatto.</b>",
     ]))
-    s.append(shot("GC-01", "Card dashboard 'Collega Google Calendar' (stato non connesso, sfondo brand)", h=4.0))
-    s.append(shot("GC-02", "Pagina consenso Google con scope 'calendar.events' + pulsante 'Consenti'", h=4.0))
-    s.append(shot("GC-03", "Card dashboard verde 'Google Calendar collegato' (dopo OAuth riuscito)", h=4.0))
-
-    s.append(Spacer(1, 0.15 * cm))
-    s.append(card("Se Google mostra 'App non verificata'",
-                  "\xc8 normale per app sviluppate su misura. "
-                  "Clicca <b>Avanzate</b> \xe2 <b>Vai a LGT Solution (non sicuro)</b>. "
-                  "Se non te la senti, mandami screenshot.", SUN))
-
-    # ---------- PARTE 6 - CHECKLIST ----------
-    s.append(PageBreak())
-    s.append(Paragraph("PARTE 6", EYE))
-    s.append(Paragraph("Checklist finale", H1))
-    s.append(Paragraph(
-        "Quando tutto \xe8 pronto, mandami in <b>un unico messaggio</b>:", SMALL))
 
     s.append(Spacer(1, 0.2 * cm))
+    s.append(card("Se Google mostra 'App non verificata'",
+                  "\xc8 normale per app sviluppate su misura. "
+                  "Clicca <b>Avanzate</b> → <b>Vai a LGT Solution (non sicuro)</b>. "
+                  "Se non te la senti, mandami uno screenshot.", SUN))
 
-    items = [
-        ("File audio voce", ".m4a o .mp3 da 5-10 minuti"),
-        ("Twilio", "email + password"),
-        ("ElevenLabs", "email + password + conferma piano Creator"),
-        ("Anthropic", "email + password + conferma 20 $ caricati"),
-        ("Resend", "email + password"),
-        ("Dominio email", "hai gi\xe0 lgt-solution.it? S\xec/No"),
-        ("Lista clienti", "file .csv o .xlsx con 4 colonne"),
-        ("Numero emergenza", "numero/i in ordine"),
-        ("Calendar", "screenshot 'collegato con successo'"),
-    ]
-    rows = []
-    for i, (titolo, desc) in enumerate(items, 1):
-        rows.append([
-            Paragraph("☐", ParagraphStyle("CK", parent=P, fontSize=16, textColor=INK)),
-            Paragraph(f"<b>{i}. {titolo}</b> — <font color='#4A4F5A'>{desc}</font>", P),
-        ])
-    t = Table(rows, colWidths=[1.0 * cm, A4[0] - 4 * cm - 1.0 * cm])
-    t.setStyle(TableStyle([
-        ("LINEBELOW", (0, 0), (-1, -2), 0.3, LIGHT),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 7),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    s.append(Spacer(1, 0.2 * cm))
+    s.append(consegna([
+        "Screenshot della card <b>verde</b> 'Google Calendar collegato'",
     ]))
-    s.append(t)
-
-    s.append(Spacer(1, 0.3 * cm))
-    s.append(card("Come mandarmi le password (in sicurezza)",
-                  "• <b>WhatsApp</b> (cifrato end-to-end) \xb7 messaggio diretto<br/>"
-                  "• <b>Signal</b> / <b>Telegram</b> chat segreta<br/>"
-                  "• <b>Bitwarden Send</b> (link che scade in 24h)<br/>"
-                  "<b>MAI</b> email normale.<br/>"
-                  "Quando ho configurato tutto: <b>cambia le password</b>.",
-                  GREEN))
-
-    s.append(Spacer(1, 0.3 * cm))
-    s.append(Paragraph("Dopo che mi mandi tutto", H2))
-    s.append(bul([
-        "<b>~1 settimana</b> per configurare e fare prove.",
-        "Ti mando <b>chiamate di prova</b> da ascoltare.",
-        "Si va in produzione <b>solo quando dici ok</b>.",
-    ]))
-
-    s.append(Spacer(1, 0.3 * cm))
-    s.append(info(
-        "<b>Bloccato? Domanda \"stupida\"?</b><br/>"
-        "Matteo Ferrillo \xb7 Altalogik \xb7 matteoferrillo@gmail.com<br/>"
-        "Rispondo in giornata.", BRAND))
-
-    s.append(Spacer(1, 0.4 * cm))
-    s.append(Paragraph(
-        "Altalogik \xb7 Advanced Technology &amp; AI Engineering \xb7 we provide solutions.",
-        SMALL))
 
     doc.build(s, onFirstPage=header_footer, onLaterPages=header_footer)
     print(f"OK: {OUTPUT}")
