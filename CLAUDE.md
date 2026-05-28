@@ -198,12 +198,24 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
    e redeploya la dashboard. L'utente admin viene fatto upsert in DB al primo
    login (con role ADMIN), così le FK su ContactList/AuditLog/Bills funzionano.
 
-7. **Google Calendar API** (separato dal login): Calendar è ancora supportato
-   ma ora SOLO come integrazione service-account / OAuth lato worker. Per
-   abilitarlo serve impostare `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` su
-   Railway worker e gestire il refresh_token manualmente nella tabella
-   `Account` (vedi `apps/worker/src/jobs/calendar-create-event.ts`). Non
-   richiesto per il funzionamento base della dashboard.
+7. **Google Calendar API** (separato dal login): c'è un flusso OAuth
+   self-service nella dashboard.
+   - Setup lato Altalogik: Google Cloud Console → OAuth client "Web
+     application" con redirect URI
+     `https://dashboard-production-9163.up.railway.app/api/calendar/callback`,
+     poi su Railway dashboard + worker:
+     ```
+     GOOGLE_CLIENT_ID=...
+     GOOGLE_CLIENT_SECRET=...
+     ```
+   - Setup lato cliente: login a dashboard come admin → home page mostra
+     card "Google Calendar non collegato" con pulsante **Collega Google
+     Calendar** → flusso OAuth → tokens salvati in tabella `Account`
+     (provider=google, userId=admin user). Da quel momento il worker
+     `calendar-create-event.ts` li legge da Account e crea eventi.
+   - Route: `apps/dashboard/app/api/calendar/{connect,callback}/route.ts`
+     + helper `apps/dashboard/lib/google-calendar.ts`. Scope minimo:
+     `calendar.events` + `userinfo.email`.
 
 ### Priorità 3 — solleciti bollette
 

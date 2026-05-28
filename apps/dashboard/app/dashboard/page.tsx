@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowUpRight, FileText, Phone, Receipt, Users } from 'lucide-react';
+import { ArrowUpRight, CalendarCheck, CalendarX, FileText, Phone, Receipt, Users } from 'lucide-react';
 import { auth } from '@/auth';
 import { prisma } from '@lgt/shared/db';
 import { PageHeader } from '@/components/ui/page-header';
@@ -8,8 +8,38 @@ import { Badge } from '@/components/ui/badge';
 
 export const metadata = { title: 'Dashboard' };
 
-export default async function DashboardHome() {
+const CALENDAR_BANNERS: Record<string, { tone: 'ok' | 'warn'; text: string }> = {
+  connected: { tone: 'ok', text: 'Google Calendar collegato con successo.' },
+  'invalid-state': { tone: 'warn', text: 'Collegamento Calendar interrotto (state non valido). Riprova.' },
+  'token-exchange-failed': { tone: 'warn', text: 'Google ha rifiutato il codice di autorizzazione. Riprova.' },
+  'no-access-token': { tone: 'warn', text: 'Google non ha restituito un access token. Riprova.' },
+  'missing-config': { tone: 'warn', text: 'GOOGLE_CLIENT_ID / SECRET non configurati sul server.' },
+  'not-admin': { tone: 'warn', text: 'Solo un admin può collegare il Calendar.' },
+  'google-access_denied': { tone: 'warn', text: 'Permesso negato in Google. Devi cliccare "Consenti" per collegare.' },
+};
+
+export default async function DashboardHome({
+  searchParams,
+}: {
+  searchParams: Promise<{ calendar?: string }>;
+}) {
   const session = await auth();
+  const { calendar: calendarFlag } = await searchParams;
+
+  const banner =
+    calendarFlag && CALENDAR_BANNERS[calendarFlag]
+      ? CALENDAR_BANNERS[calendarFlag]
+      : calendarFlag?.startsWith('google-')
+        ? { tone: 'warn' as const, text: `Errore Google: ${calendarFlag.replace('google-', '')}` }
+        : undefined;
+
+  const calendarAccount = await prisma.account.findFirst({
+    where: { provider: 'google' },
+    select: { providerAccountId: true, refresh_token: true, scope: true },
+  });
+  const calendarConnected = Boolean(
+    calendarAccount?.refresh_token && calendarAccount.scope?.includes('calendar'),
+  );
 
   const [listsCount, contactsCount, callsToday, appointmentsThisWeek, billsCount, recentLists] =
     await Promise.all([
@@ -49,6 +79,66 @@ export default async function DashboardHome() {
         }
         description="Lo stato operativo del sistema in tempo reale. Le liste caricate, le chiamate del giorno, gli appuntamenti della settimana."
       />
+
+      {banner && (
+        <div
+          role="status"
+          className={
+            'mt-6 rounded-2xl border px-5 py-4 text-[13.5px] ' +
+            (banner.tone === 'ok'
+              ? 'border-brand-200 bg-brand-50 text-brand-800'
+              : 'border-sun-200 bg-sun-50 text-sun-800')
+          }
+        >
+          {banner.text}
+        </div>
+      )}
+
+      {/* Calendar status card */}
+      <section
+        className={
+          'mt-8 flex flex-col gap-4 rounded-2xl border p-5 md:flex-row md:items-center md:justify-between md:p-6 ' +
+          (calendarConnected
+            ? 'border-ink-100 bg-paper-50'
+            : 'border-brand-200 bg-brand-50/40')
+        }
+      >
+        <div className="flex items-start gap-4">
+          <div
+            className={
+              'grid h-10 w-10 flex-shrink-0 place-items-center rounded-lg ' +
+              (calendarConnected ? 'bg-paper-200/70 text-ink-500' : 'bg-brand-100 text-brand-700')
+            }
+          >
+            {calendarConnected ? (
+              <CalendarCheck className="h-[18px] w-[18px]" strokeWidth={1.75} />
+            ) : (
+              <CalendarX className="h-[18px] w-[18px]" strokeWidth={1.75} />
+            )}
+          </div>
+          <div>
+            <p className="text-[14px] font-medium text-ink-700">
+              {calendarConnected ? 'Google Calendar collegato' : 'Google Calendar non collegato'}
+            </p>
+            <p className="mt-1 text-[12.5px] text-ink-400">
+              {calendarConnected
+                ? `Gli appuntamenti vengono creati su ${calendarAccount?.providerAccountId ?? 'il tuo account Google'}.`
+                : 'Senza Calendar gli appuntamenti restano solo qui in dashboard. Collega per sincronizzarli.'}
+            </p>
+          </div>
+        </div>
+        <a
+          href="/api/calendar/connect"
+          className={
+            'inline-flex items-center justify-center rounded-lg px-4 py-2 text-[12.5px] font-medium transition-colors ' +
+            (calendarConnected
+              ? 'border border-ink-200 text-ink-600 hover:bg-paper-100'
+              : 'bg-brand-600 text-white hover:bg-brand-700')
+          }
+        >
+          {calendarConnected ? 'Ri-autorizza' : 'Collega Google Calendar'}
+        </a>
+      </section>
 
       {/* KPIs — uno highlighted */}
       <section className="mt-10 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
