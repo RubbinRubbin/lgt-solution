@@ -14,19 +14,27 @@ import { NextResponse, type NextRequest } from 'next/server';
 export default function middleware(req: NextRequest): NextResponse {
   const { pathname } = req.nextUrl;
 
+  // /api/calendar/* è pubblico al middleware: la guard auth() vera è nelle route
+  // Node runtime. Critico per /api/calendar/callback dove Google ridireziona
+  // il browser con ?code=...&state=... e perderemmo il code finendo a /signin.
   const isPublic =
     pathname === '/' ||
     pathname.startsWith('/signin') ||
     pathname.startsWith('/api/auth') ||
+    pathname.startsWith('/api/calendar/') ||
     pathname.startsWith('/_next') ||
     pathname.startsWith('/favicon.ico');
 
   if (isPublic) return NextResponse.next();
 
-  // Cookie names usati da Auth.js v5 (secure prefix in https)
-  const hasSession =
-    req.cookies.has('__Secure-authjs.session-token') ||
-    req.cookies.has('authjs.session-token');
+  // Cookie names usati da Auth.js v5 (secure prefix in https).
+  // Se il JWT è grande Auth.js spezza il cookie in chunk con suffisso .0, .1...
+  const hasSession = req.cookies.getAll().some((c) =>
+    c.name === 'authjs.session-token' ||
+    c.name === '__Secure-authjs.session-token' ||
+    c.name.startsWith('authjs.session-token.') ||
+    c.name.startsWith('__Secure-authjs.session-token.'),
+  );
 
   if (!hasSession) {
     const url = req.nextUrl.clone();

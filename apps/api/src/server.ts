@@ -40,19 +40,28 @@ async function buildServer() {
     bodyLimit: 5 * 1024 * 1024, // 5MB (per CSV upload)
   });
 
+  // Health routes PRIMA di qualsiasi altro plugin: niente helmet, niente CORS,
+  // niente rate-limit. Una probe healthcheck Railway non deve mai poter andare
+  // a 429 o essere bloccata durante boot.
+  await app.register(healthRoutes);
+
   await app.register(sensible);
-  await app.register(formbody); // Twilio webhooks usano application/x-www-form-urlencoded
+  await app.register(formbody);
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cors, {
-    origin: [config.PUBLIC_DASHBOARD_URL],
+    origin: (origin, cb) => {
+      // Permetti chiamate server-to-server senza Origin (webhook, healthcheck interni).
+      if (!origin) return cb(null, true);
+      cb(null, origin === config.PUBLIC_DASHBOARD_URL.replace(/\/$/, ''));
+    },
     credentials: true,
   });
   await app.register(rateLimit, {
     max: 200,
     timeWindow: '1 minute',
+    allowList: (req) => req.url === '/healthz' || req.url === '/readyz',
   });
 
-  await app.register(healthRoutes);
   await app.register(twilioRoutes, { prefix: '/webhooks/twilio' });
   await app.register(elevenlabsRoutes, { prefix: '/webhooks/elevenlabs' });
   await app.register(internalCallsRoutes, { prefix: '/internal/calls' });
@@ -62,13 +71,45 @@ async function buildServer() {
 
 async function main() {
   const app = await buildServer();
-  try {
-    await app.listen({ port: config.PORT, host: '0.0.0.0' });
-    app.log.info(`API listening on :${config.PORT}`);
-  } catch (err) {
-    app.log.error(err);
-    process.exit(1);
+  await app.listen({ port: config.PORT, host: '0.0.0.0' });
+  app.log.info(`API listening on :${config.PORT}`);
+  // Sentinel non-bufferizzato: se vedi questo log su Railway sei certo che boot è completo.
+  console.log(`READY :${config.PORT}`);
+
+  let shuttingDown = false;
+  const shutdown = async (sig: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    app.log.info({ sig }, 'received signal, shutting down');
+    const timer = setTimeout(() => {
+      app.log.error('shutdown timeout, forcing exit');
+      process.exit(1);
+    }, 25_000);
+    try {
+      await app.close();
+    } catch (err) {
+      app.log.error({ err }, 'error during shutdown');
+    } finally {
+      clearTimeout(timer);
+      process.exit(0);
+    }
+  };
+
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+    process.on(sig, () => void shutdown(sig));
   }
+
+  process.on('unhandledRejection', (reason) => {
+    app.log.error({ reason }, 'unhandledRejection');
+  });
+  process.on('uncaughtException', (err) => {
+    app.log.fatal({ err }, 'uncaughtException');
+    void shutdown('uncaughtException');
+  });
 }
 
-main();
+main().catch((err) => {
+  // Usa console.error per garantire flush anche se pino non è ancora pronto.
+  console.error('FATAL during startup:', err);
+  process.exit(1);
+});

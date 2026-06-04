@@ -23,12 +23,13 @@ const hangupSchema = z.object({
   twilioCallSid: z.string().min(1),
 });
 
-const INTERNAL_TOKEN = process.env.INTERNAL_API_TOKEN ?? '';
-
 export const internalCallsRoutes: FastifyPluginAsync = async (app) => {
+  if (!config.INTERNAL_API_TOKEN) {
+    app.log.warn('INTERNAL_API_TOKEN non configurato: tutte le richieste /internal/calls verranno rifiutate');
+  }
   app.addHook('preHandler', async (req, reply) => {
     const tok = req.headers['x-internal-token'];
-    if (!INTERNAL_TOKEN || tok !== INTERNAL_TOKEN) {
+    if (!config.INTERNAL_API_TOKEN || tok !== config.INTERNAL_API_TOKEN) {
       return reply.code(401).send({ error: 'unauthorized' });
     }
   });

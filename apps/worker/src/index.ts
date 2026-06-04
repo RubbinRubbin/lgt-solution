@@ -91,13 +91,39 @@ workers.forEach((w) => {
 
 logger.info({ queues: workers.map((w) => w.name) }, 'worker started');
 
+let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
   logger.warn({ signal }, 'shutting down workers');
-  await Promise.all(workers.map((w) => w.close()));
-  await Promise.all([dialQueue.close(), recallQueue.close(), reminderQueue.close()]);
-  await connection.quit();
-  process.exit(0);
+  // Railway invia SIGKILL ~30s dopo SIGTERM: lasciamo budget di 25s al drain.
+  const timer = setTimeout(() => {
+    logger.error('shutdown timeout (25s), forcing exit');
+    process.exit(1);
+  }, 25_000);
+  try {
+    const results = await Promise.allSettled([
+      ...workers.map((w) => w.close()),
+      dialQueue.close(),
+      recallQueue.close(),
+      reminderQueue.close(),
+    ]);
+    for (const r of results) {
+      if (r.status === 'rejected') logger.error({ err: r.reason }, 'shutdown task failed');
+    }
+    await connection.quit().catch((err) => logger.error({ err }, 'redis quit failed'));
+  } finally {
+    clearTimeout(timer);
+    process.exit(0);
+  }
 }
 
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
 process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('unhandledRejection', (reason) => {
+  logger.error({ reason }, 'unhandledRejection');
+});
+process.on('uncaughtException', (err) => {
+  logger.fatal({ err }, 'uncaughtException');
+  void shutdown('uncaughtException');
+});
