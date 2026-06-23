@@ -14,6 +14,7 @@ import {
   processReminderSend,
   type ReminderSendJobData,
 } from './jobs/reminder-send.js';
+import { buildRpoClient } from './lib/rpo-client.js';
 
 const logger = pino({
   level: config.NODE_ENV === 'production' ? 'info' : 'debug',
@@ -34,6 +35,9 @@ const recallQueue = new Queue<RecallJobData>('calls.recall', { connection });
 const reminderQueue = new Queue<ReminderSendJobData>('reminders.send', { connection });
 void recallQueue; // exported for future use (post-call may enqueue recall)
 
+// RPO client — fail-hard se RPO_ENABLED=true ma var mancanti; mock se disabled
+const rpoClient = buildRpoClient(config, logger);
+
 // Workers (consumer)
 const workers = [
   new Worker<DialJobData>(
@@ -43,7 +47,8 @@ const workers = [
   ),
   new Worker<BatchDialJobData>(
     'calls.batch-dial',
-    async (job: Job<BatchDialJobData>) => processBatchDial(job, dialQueue, logger),
+    async (job: Job<BatchDialJobData>) =>
+      processBatchDial(job, dialQueue, rpoClient, logger),
     { connection, concurrency: 1 }, // serial per non saturare DB con SELECT enormi
   ),
   new Worker<RecallJobData>(

@@ -61,4 +61,16 @@ describe('buildVoicePayload', () => {
       );
     }
   });
+
+  // EU AI Act Art. 50 (efficace 2 ago 2026): disclosure obbligatoria in apertura.
+  // Se questo test fallisce, qualcuno ha rimosso la disclosure da un template:
+  // non riaggiungerla è una violazione regolatoria, non solo un test rosso.
+  it('all 3 firstMessage open with AI disclosure (EU AI Act Art. 50)', () => {
+    for (const t of Object.values(SCRIPT_TEMPLATES)) {
+      const opening = t.firstMessage.toLowerCase();
+      expect(opening).toContain('assistente vocale');
+      expect(opening).toMatch(/intelligenza artificiale|\bai\b/);
+      expect(opening).toContain('registrata');
+    }
+  });
 });

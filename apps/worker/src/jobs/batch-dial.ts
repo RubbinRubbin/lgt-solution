@@ -1,6 +1,9 @@
 import type { Job, Queue } from 'bullmq';
 import type pino from 'pino';
 import { prisma } from '@lgt/shared/db';
+import { decrypt } from '@lgt/shared/encryption';
+import { isPhoneOpposed } from '../lib/rpo-cache.js';
+import type { RpoClient } from '../lib/rpo-client.js';
 import type { DialJobData } from './dial.js';
 
 export interface BatchDialJobData {
@@ -14,13 +17,18 @@ export interface BatchDialJobData {
  * Job `calls.batch-dial`: dato un listId, crea N Call (status QUEUED) e
  * accoda N job `calls.dial` con delay scalare per rispettare il rate-limit.
  *
+ * Gate compliance: per ogni contatto interroga RPO (cache 15 giorni). Se il
+ * numero è iscritto al Registro Pubblico Opposizioni, segna doNotCall e
+ * salta. Senza questo gate, l'outbound è violazione GDPR per-se.
+ *
  * Idempotente: se un Contact ha già una Call non terminata, la salta.
  */
 export async function processBatchDial(
   job: Job<BatchDialJobData>,
   dialQueue: Queue<DialJobData>,
+  rpoClient: RpoClient,
   logger: pino.Logger,
-): Promise<{ enqueued: number; skipped: number }> {
+): Promise<{ enqueued: number; skipped: number; rpoOpposed: number }> {
   const { listId, scriptType, callsPerMinute = 30 } = job.data;
   // Difensivo: job data malformato (0, negativo, NaN) farebbe delay = NaN/Infinity
   const rate = Number.isFinite(callsPerMinute) && callsPerMinute > 0 ? callsPerMinute : 30;
@@ -38,6 +46,7 @@ export async function processBatchDial(
 
   let enqueued = 0;
   let skipped = 0;
+  let rpoOpposed = 0;
 
   for (const contact of list.contacts) {
     // Skip se già esiste una chiamata "viva"
@@ -50,6 +59,29 @@ export async function processBatchDial(
     if (existing) {
       skipped++;
       continue;
+    }
+
+    // RPO gate (DPR 178/2010): se il numero è iscritto, marca doNotCall e skippa.
+    // Errori RPO (cert scaduto, web service down) sollevano: il batch fallisce,
+    // BullMQ retry, l'operatore vede l'errore nei log — meglio fail-closed che
+    // chiamare in violazione.
+    try {
+      const phoneE164 = decrypt(contact.phoneEnc);
+      const opposed = await isPhoneOpposed(phoneE164, contact.phoneHash, rpoClient);
+      if (opposed) {
+        await prisma.contact.update({
+          where: { id: contact.id },
+          data: { doNotCall: true, dncReason: 'RPO_OPPOSED', dncAt: new Date() },
+        });
+        rpoOpposed++;
+        continue;
+      }
+    } catch (err) {
+      logger.error(
+        { contactId: contact.id, err: (err as Error).message },
+        'RPO check failed — abort batch (fail-closed)',
+      );
+      throw err;
     }
 
     const call = await prisma.call.create({
@@ -76,6 +108,6 @@ export async function processBatchDial(
     enqueued++;
   }
 
-  logger.info({ listId, enqueued, skipped }, 'batch dial complete');
-  return { enqueued, skipped };
+  logger.info({ listId, enqueued, skipped, rpoOpposed }, 'batch dial complete');
+  return { enqueued, skipped, rpoOpposed };
 }

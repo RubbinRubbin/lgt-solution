@@ -334,6 +334,24 @@ model Reminder {
   @@index([status])
 }
 
+// ----- RPO (Registro Pubblico Opposizioni) ---------------------------------
+// Cache delle interrogazioni al Registro Pubblico delle Opposizioni.
+// Obbligatorio per qualunque outbound commerciale verso utenti italiani
+// (DPR 178/2010, Garante 27 feb 2025 sanzione 300k€ per omissione).
+// TTL applicativo 15 giorni: oltre, ri-interroga il web service prima del dial.
+//
+// Lookup per phoneHash (SHA-256 deterministico, identico a Contact.phoneHash):
+// così batch-dial fa join O(1) senza decifrare il numero per controllare la cache.
+
+model RpoCheck {
+  id        String   @id @default(cuid())
+  phoneHash String   @unique
+  isOpposed Boolean
+  checkedAt DateTime @default(now())
+
+  @@index([checkedAt])
+}
+
 // ----- Audit log -----------------------------------------------------------
 
 model AuditLog {

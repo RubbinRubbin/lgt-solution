@@ -10,18 +10,24 @@ Sistema AI vocale outbound + dashboard + automazione bollette per **LGT Solution
 (consulenza energetica e tutela clienti, Palermo · cliente: **Giuseppe Luzzi**).
 Sviluppato per conto di **Altalogik** (offerta N. 154).
 
-**Stato (al 2026-05-11):**
+**Stato (al 2026-06-23):**
 - 7 fasi su 7 completate, codice 100% scritto e testato
 - Repository GitHub: https://github.com/RubbinRubbin/lgt-solution (privato)
 - Deploy live su Railway in **mock mode** (FORCE_MOCK_VOICE=true)
 - Dashboard, API, Worker tutti SUCCESS, healthcheck verde, DB raggiungibile
-- 13k+ LOC, 42 unit test verdi, typecheck verde su 5 pacchetti
+- 13k+ LOC, **43 unit test verdi**, typecheck verde su 5 pacchetti
 - **Font ridisegnato**: Inter (UI) + Space Grotesk (display/numeri) + JetBrains Mono — niente più Fraunces serif
 - **Pagina /dashboard/calls** costruita (lista + dettaglio con audio player, trascrizione, summary)
 - **Voce "Impostazioni" rimossa dalla sidebar** (non richiesta dal preventivo)
 - **Login**: provider Credentials (email + password hardcoded), session strategy JWT.
   Niente più Google OAuth, niente magic-link Resend, niente trapdoor `/api/dev-login`.
   Credenziali: `admin@lgt.it` / `lgt2026` (in `apps/dashboard/auth.ts`, costanti in cima al file).
+- **AI Act Art. 50** (giu 2026): apertura di disclosure AI ("sono un assistente vocale AI di
+  LGT Solution… la chiamata è registrata") cablata in tutti e 3 i template
+  (`packages/shared/src/scripts/templates.ts`) + test di guard in `templates.test.ts`.
+- **RPO (Registro Pubblico Opposizioni)** (giu 2026): nuova tabella Prisma `RpoCheck` + client
+  X.509 mTLS in `apps/worker/src/lib/rpo-client.ts` + cache 15gg in `rpo-cache.ts` +
+  gate fail-closed in `batch-dial.ts`. Mock client attivo finché `RPO_ENABLED` è false.
 
 ## Mappa preventivo → codice
 
@@ -159,11 +165,19 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
 ### Priorità 1 — voice agent funzionante
 
 1. **Account Twilio**: creare account (se non esiste), upgradare oltre il trial,
-   acquistare un numero IT (mobile o landline). Su Railway service `api`:
+   acquistare un numero **US +1** (Twilio Italia non è praticabile lato cliente).
+   **Piano numero IT scelto da Matteo (2026-06-23)**: il cliente fornisce un suo
+   numero italiano (mobile o landline IT) e su quel numero imposta **inoltro
+   incondizionato (CFU)** al numero +1 Twilio. Caveat noti accettati: la CLI del
+   chiamante originale non si propaga (Twilio vede sempre il SIM del forwarder)
+   e Giuseppe paga il transito internazionale. Outbound parte dal +1 Twilio
+   (caller ID = numero US). Per spostare a un +39 nativo legittimo servirebbe
+   Twilio Italia con Regulatory Bundle, valutato e scartato a giugno 2026.
+   Su Railway service `api`:
    ```
    TWILIO_ACCOUNT_SID=AC...
    TWILIO_AUTH_TOKEN=...
-   TWILIO_PHONE_NUMBER=+39...
+   TWILIO_PHONE_NUMBER=+1...   # numero US Twilio (target dell'inoltro IT)
    ```
 
 2. **Account ElevenLabs**: tier 1+ (per voice cloning). Registrare la voce di
@@ -174,6 +188,8 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
    ELEVENLABS_API_KEY=...
    ELEVENLABS_AGENT_ID=...
    ELEVENLABS_VOICE_ID=...
+   ELEVENLABS_AGENT_PHONE_NUMBER_ID=...   # generato quando importi il numero Twilio nell'agent
+   ELEVENLABS_WEBHOOK_SECRET=...
    ```
 
 3. **Twilio + ElevenLabs integration**: nella console ElevenLabs, collega il numero
@@ -232,15 +248,37 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
    RESEND_FROM_EMAIL=noreply@lgt-solution.it   # o dominio LGT verificato
    ```
 
-### Priorità 4 — operativo continuativo
+### Priorità 4 — compliance outbound (RPO)
 
-10. **Sentry** (raccomandato): error tracking per api+worker+dashboard. Crea progetto
+10. **RPO (Registro Pubblico Opposizioni)**: obbligatorio per qualsiasi outbound
+    commerciale verso utenti italiani (DPR 178/2010). Il worker ha già il client
+    X.509 + cache 15gg + gate fail-closed in `batch-dial.ts`. Serve solo iscrivere
+    LGT come operatore (https://www.registrodelleopposizioni.it) e configurare:
+    ```
+    RPO_ENABLED=true
+    RPO_OPERATOR_CODE=...
+    RPO_API_URL=https://.../verifica
+    RPO_CERT_PATH=/data/certs/rpo.p12     # caricare il .p12 sul Railway volume
+    RPO_CERT_PASSWORD=...
+    ```
+    Mentre RPO_ENABLED=false (default), il worker usa un mock che logga e tratta
+    ogni numero come non opposto — utile in dev/mock mode, **inaccettabile in
+    prod**. Quando le creds arrivano: prima di flippare `FORCE_MOCK_VOICE=false`
+    deve essere già stato impostato `RPO_ENABLED=true` con cert valido.
+    
+    Nota stub: la SOAP envelope in `rpo-client.ts` è plausibile ma da allineare
+    alla WSDL ufficiale quando si riceve il codice operatore. Input/output
+    (E.164 → boolean) restano stabili.
+
+### Priorità 5 — operativo continuativo
+
+11. **Sentry** (raccomandato): error tracking per api+worker+dashboard. Crea progetto
     Sentry, copia DSN. Su Railway tutti i 3 service:
     ```
     SENTRY_DSN=https://...@sentry.io/...
     ```
 
-11. **CI workflow**: il file `docs/ci-workflow.yml.template` contiene il workflow
+12. **CI workflow**: il file `docs/ci-workflow.yml.template` contiene il workflow
     GitHub Actions (typecheck + build su PR/main). Per pushar lo a `.github/workflows/ci.yml`
     serve un token con scope `workflow`. Comando:
     ```
@@ -251,10 +289,10 @@ modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
     git push
     ```
 
-12. **Custom domain** (opzionale): su Railway service dashboard → Settings → Custom
+13. **Custom domain** (opzionale): su Railway service dashboard → Settings → Custom
     Domain → CNAME a Railway. SSL automatico Let's Encrypt.
 
-13. **Migrazioni Prisma "vere"**: ora il build di api fa `prisma db push` (no
+14. **Migrazioni Prisma "vere"**: ora il build di api fa `prisma db push` (no
     migration files). Quando lo schema cambia, generare le migration files
     localmente con `pnpm db:migrate -- --name <nome>` e committarle. Cambiare
     `RAILPACK_BUILD_CMD` di api da `db push` a `db:migrate:deploy`.
@@ -472,7 +510,9 @@ I 3 service sono indipendenti. Modifica solo dashboard? `railway up --service da
 | Modificare UI dashboard | `apps/dashboard/app/...` + `apps/dashboard/components/...` |
 | Aggiungere server action | `apps/dashboard/actions/*.ts` |
 | Cambiare email sollecito | `apps/worker/src/jobs/reminder-send.ts` (TEMPLATES const) |
-| Aggiungere env var | `packages/shared/src/env.ts` (apiSchema o coreSchema) |
+| Aggiungere env var | `packages/shared/src/env.ts` (apiSchema o coreSchema), o `apps/worker/src/config.ts` se solo worker |
+| Modificare check RPO | `apps/worker/src/lib/rpo-client.ts` (SOAP body), `rpo-cache.ts` (TTL 15gg) |
+| Modificare apertura AI Act | `packages/shared/src/scripts/templates.ts` — il test in `templates.test.ts` esige che `assistente vocale`, `intelligenza artificiale\|ai`, `registrata` siano presenti in tutti i 3 firstMessage |
 
 ## Persone & ruoli
 
@@ -514,7 +554,13 @@ ci sono.
 
 ---
 
-Ultimo aggiornamento: 2026-05-11, dopo restyle font (Inter + Space Grotesk),
-costruzione pagina chiamate, rimozione voce Impostazioni, switch auth a
-Credentials provider (email+password hardcoded, JWT) e rimozione trapdoor
-`/api/dev-login`.
+Ultimo aggiornamento: 2026-06-23, dopo:
+- decisione piano telefono: numero IT del cliente in inoltro verso +1 Twilio US
+  (alternative valutate e scartate: Twilio BYOC con DIDWW, Verified Caller ID
+  +39 da trunk US bloccato da AGCOM 106/25/CONS, branded calling non disponibile
+  in IT nel 2026)
+- AI Act Art. 50: apertura disclosure AI ("assistente vocale AI… chiamata
+  registrata") cablata nei 3 template + guard test in `templates.test.ts`
+- RPO (Registro Pubblico Opposizioni): tabella `RpoCheck`, client X.509 mTLS
+  (SOAP stub), cache 15gg, gate fail-closed in `batch-dial.ts`. Mock client
+  finché `RPO_ENABLED=false`. 43 unit test verdi, typecheck verde su 5 pacchetti.
