@@ -31,6 +31,11 @@ const apiSchema = coreSchema.extend({
   ELEVENLABS_AGENT_ID: z.string().optional(),
   ELEVENLABS_VOICE_ID: z.string().optional(),
   ELEVENLABS_WEBHOOK_SECRET: z.string().optional(),
+  /** ID generato da ElevenLabs quando importi il numero Twilio nell'agent.
+   *  Richiesto dall'API "Outbound call via Twilio" — senza, il POST a
+   *  /v1/convai/twilio/outbound-call risponde 400. Lo trovi nel dashboard
+   *  ElevenLabs → Phone Numbers → (numero importato) → ID. */
+  ELEVENLABS_AGENT_PHONE_NUMBER_ID: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
@@ -40,7 +45,10 @@ const apiSchema = coreSchema.extend({
   /** Token shared per chiamate interne worker→api (/internal/calls/*). */
   INTERNAL_API_TOKEN: z.string().min(16).optional(),
   /** Numero operatore default cui trasferire le chiamate "lead caldo". E.164. */
-  DEFAULT_OPERATOR_PHONE: z.string().optional(),
+  DEFAULT_OPERATOR_PHONE: z
+    .string()
+    .regex(/^\+[1-9]\d{1,14}$/, 'DEFAULT_OPERATOR_PHONE must be E.164 (es. +393331234567)')
+    .optional(),
   /** Forza mock anche se le creds reali sono presenti (per test E2E). */
   FORCE_MOCK_VOICE: z
     .union([z.literal('true'), z.literal('false'), z.literal('1'), z.literal('0')])

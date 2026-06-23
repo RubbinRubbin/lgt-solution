@@ -49,7 +49,7 @@ export async function GET() {
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     path: '/api/calendar',
-    maxAge: 600, // 10 minuti
+    maxAge: 1800, // 30 minuti — margine se l'utente lascia il consent Google fermo
   });
   return res;
 }

@@ -27,6 +27,7 @@ export function getVoiceProvider(
       twilioPhoneNumber: env.TWILIO_PHONE_NUMBER!,
       elevenLabsApiKey: env.ELEVENLABS_API_KEY!,
       elevenLabsAgentId: env.ELEVENLABS_AGENT_ID!,
+      elevenLabsAgentPhoneNumberId: env.ELEVENLABS_AGENT_PHONE_NUMBER_ID,
     });
   } else {
     logger.info(
