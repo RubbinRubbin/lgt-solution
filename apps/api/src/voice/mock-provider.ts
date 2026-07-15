@@ -2,19 +2,14 @@ import { randomUUID } from 'node:crypto';
 import type {
   OutboundCallRequest,
   OutboundCallResponse,
-  TransferRequest,
   VoiceProvider,
 } from './types.js';
 
 /**
  * Mock voice provider: registra in memoria e logga, niente chiamate vere.
  *
- * Usato in dev quando mancano le creds Twilio/ElevenLabs. Permette di
- * iterare sull'orchestrazione senza bruciare crediti reali.
- *
- * Per simulare un end-of-call e testare il post-call processing, esposto
- * `simulatePostCall(internalCallId, transcript, summary)` da chiamare
- * manualmente o via endpoint /admin/mock-end-call.
+ * Usato in dev quando mancano le creds ElevenLabs (o FORCE_MOCK_VOICE=true).
+ * Permette di iterare sull'orchestrazione senza bruciare crediti reali.
  */
 export class MockVoiceProvider implements VoiceProvider {
   readonly name = 'mock';
@@ -39,16 +34,7 @@ export class MockVoiceProvider implements VoiceProvider {
       },
       'mock outbound call started',
     );
-    return { twilioCallSid: sid, elevenConversationId: conv };
-  }
-
-  async transferToHuman(req: TransferRequest): Promise<void> {
-    this.logger.info({ event: 'mock.transfer', ...req }, 'mock transfer');
-  }
-
-  async hangup(twilioCallSid: string): Promise<void> {
-    this.logger.info({ event: 'mock.hangup', twilioCallSid }, 'mock hangup');
-    this.calls.delete(twilioCallSid);
+    return { providerCallId: sid, conversationId: conv };
   }
 
   /** Per test/debug: ritorna le chiamate "in corso" mock-side. */

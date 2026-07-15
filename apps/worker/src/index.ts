@@ -75,9 +75,6 @@ const workers = [
         {
           resendApiKey: config.RESEND_API_KEY,
           resendFromEmail: config.RESEND_FROM_EMAIL,
-          twilioAccountSid: config.TWILIO_ACCOUNT_SID,
-          twilioAuthToken: config.TWILIO_AUTH_TOKEN,
-          twilioPhoneNumber: config.TWILIO_PHONE_NUMBER,
         },
         logger,
       ),

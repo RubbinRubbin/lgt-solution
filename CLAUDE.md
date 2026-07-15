@@ -7,8 +7,15 @@
 ## TL;DR
 
 Sistema AI vocale outbound + dashboard + automazione bollette per **LGT Solution**
-(consulenza energetica e tutela clienti, Palermo · cliente: **Giuseppe Luzzi**).
-Sviluppato per conto di **Altalogik** (offerta N. 154).
+(consulenza energetica e tutela clienti · sede legale Selvazzano Dentro (PD) ·
+cliente: **Giuseppe Luzzi**). Sviluppato per conto di **Altalogik** (offerta N. 154).
+
+> **Telefonia (aggiornato 2026-07-16): niente più Twilio.** L'architettura ora è
+> **DIDWW (numero +39 049 7988827, SIP trunk) + ElevenLabs Conversational Agents**.
+> Outbound via `POST /v1/convai/sip-trunk/outbound-call`, warm transfer nativo
+> ElevenLabs (`transfer_to_number`), post-call firmato con HMAC nativa ElevenLabs,
+> tool webhook protetti con header `X-Tool-Secret`. Solleciti bollette = email-only
+> (Resend), SMS rimossi.
 
 **Stato (al 2026-06-23):**
 - 7 fasi su 7 completate, codice 100% scritto e testato
@@ -58,13 +65,15 @@ Account: Railway = `matteoferrillo@gmail.com`, GitHub = `RubbinRubbin`.
 
 ```
                   ┌─────────────────────────────────┐
-                  │  Twilio (numero IT, PSTN)       │
+                  │  DIDWW (+39 049 7988827, SIP)   │
+                  │  Voice IN/OUT trunk, PSTN IT    │
                   └─────────────┬───────────────────┘
-                                │
+                                │ SIP
                                 ▼
               ┌────────────────────────────────────┐
               │  ElevenLabs Conversational Agent   │
               │  (voce clonata, IT, STT+LLM+TTS)   │
+              │  outbound via SIP trunk            │
               └────────────┬───────────────────────┘
                            │ webhook + tool calls
                            ▼
@@ -91,8 +100,8 @@ Account: Railway = `matteoferrillo@gmail.com`, GitHub = `RubbinRubbin`.
 
 | Layer | Tool | Note |
 |---|---|---|
-| Voice | ElevenLabs Conversational Agents | voce clonata Giuseppe |
-| Telefonia | Twilio Voice | numero IT, transfer, conference |
+| Voice | ElevenLabs Conversational Agents | voce clonata Giuseppe, outbound SIP |
+| Telefonia | DIDWW (SIP trunk) | numero +39 049 7988827, Voice IN/OUT trunk |
 | LLM | Claude Sonnet 4.6 | parsing bollette + post-call summary |
 | Frontend | Next.js 15 + React 19 + Tailwind 3.4 | App Router |
 | Backend | Fastify 5 | webhook + REST + signature verify |
@@ -144,7 +153,7 @@ luzzi/
 | `calls.recall` | re-call con max 4 tentativi e fascia oraria IT (lun-sab 9-13 / 15-19) |
 | `calendar.create-event` | crea evento Google Calendar (idempotente via `googleEventId`) |
 | `bills.parse` | usa Claude Sonnet 4.6 con PDF input nativo per estrarre campi |
-| `reminders.send` | email (Resend) o SMS (Twilio Messaging) — fallback canale |
+| `reminders.send` | email (Resend) — canale unico (SMS Twilio rimossi) |
 
 ## Le 7 fasi completate
 
@@ -162,49 +171,54 @@ Il sistema gira ora in **mock mode** (FORCE_MOCK_VOICE=true). Tutto il codice è
 collegato; bastano le credenziali reali per accendere ogni componente. **Nessuna
 modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
 
-### Priorità 1 — voice agent funzionante
+### Priorità 1 — voice agent funzionante (DIDWW SIP + ElevenLabs)
 
-1. **Account Twilio**: creare account (se non esiste), upgradare oltre il trial,
-   acquistare un numero **US +1** (Twilio Italia non è praticabile lato cliente).
-   **Piano numero IT scelto da Matteo (2026-06-23)**: il cliente fornisce un suo
-   numero italiano (mobile o landline IT) e su quel numero imposta **inoltro
-   incondizionato (CFU)** al numero +1 Twilio. Caveat noti accettati: la CLI del
-   chiamante originale non si propaga (Twilio vede sempre il SIM del forwarder)
-   e Giuseppe paga il transito internazionale. Outbound parte dal +1 Twilio
-   (caller ID = numero US). Per spostare a un +39 nativo legittimo servirebbe
-   Twilio Italia con Regulatory Bundle, valutato e scartato a giugno 2026.
-   Su Railway service `api`:
-   ```
-   TWILIO_ACCOUNT_SID=AC...
-   TWILIO_AUTH_TOKEN=...
-   TWILIO_PHONE_NUMBER=+1...   # numero US Twilio (target dell'inoltro IT)
-   ```
+Stato al 2026-07-16: numero **+39 049 7988827** già acquistato su DIDWW (prefisso
+049 Padova, coerente con la sede legale Selvazzano Dentro PD). Verifica indirizzo
+in corso lato DIDWW (ref MHE-900300) — il numero resta `blocked/awaiting_registration`
+finché non approvano (1-2 giorni lavorativi). Voce clonata + agent ElevenLabs +
+tool già creati sull'account del cliente. Manca solo cablare il SIP trunk quando
+DIDWW approva.
 
-2. **Account ElevenLabs**: tier 1+ (per voice cloning). Registrare la voce di
-   Giuseppe (3-5 min audio pulito), creare un Conversational Agent, configurarlo
-   con il system prompt da `packages/shared/src/scripts/templates.ts` (3 varianti
-   referral / riattivazione / win-back). Su Railway service `api`:
+1. **DIDWW → attendere approvazione verifica indirizzo.** Check stato:
+   `GET https://api.didww.com/v3/address_verifications/000ca3ff-6ce9-4a93-8657-9d671adb91ea`
+   (header `Api-Key`). Quando `status: completed`, il numero si sblocca.
+
+2. **Trunk DIDWW ↔ ElevenLabs** (guida ufficiale: doc.didww.com/integrations/elevenlabs):
+   - **Inbound**: crea un DIDWW *Voice IN trunk* che punta all'URI SIP dell'agent
+     ElevenLabs, e associalo al DID.
+   - **Outbound**: crea un DIDWW *Voice OUT trunk* (credenziali SIP) e importalo in
+     ElevenLabs → Phone Numbers come **SIP trunk**. Da lì ottieni
+     `ELEVENLABS_AGENT_PHONE_NUMBER_ID`.
+
+3. **Env su Railway service `api`** (le prime tre già impostate):
    ```
    ELEVENLABS_API_KEY=...
-   ELEVENLABS_AGENT_ID=...
-   ELEVENLABS_VOICE_ID=...
-   ELEVENLABS_AGENT_PHONE_NUMBER_ID=...   # generato quando importi il numero Twilio nell'agent
-   ELEVENLABS_WEBHOOK_SECRET=...
+   ELEVENLABS_AGENT_ID=agent_1601kxkca4tvfzmbkxvy2r4pts4s
+   ELEVENLABS_VOICE_ID=LDW1CEpJMmmn8lkXA474
+   ELEVENLABS_AGENT_PHONE_NUMBER_ID=...   # dal punto 2 (import SIP trunk in ElevenLabs)
+   ELEVENLABS_WEBHOOK_SECRET=...          # HMAC post-call (ElevenLabs → Settings → Webhooks)
+   ELEVENLABS_TOOL_SECRET=...             # shared secret per i tool webhook (header X-Tool-Secret)
    ```
 
-3. **Twilio + ElevenLabs integration**: nella console ElevenLabs, collega il numero
-   Twilio all'agent (Phone Numbers tab → Import Twilio number). Setta come
-   webhook ElevenLabs:
+4. **Webhook ElevenLabs** (dashboard ElevenLabs → Conversational AI):
    - Post-call: `https://api-production-a1865.up.railway.app/webhooks/elevenlabs/post-call`
+     — firmato HMAC nativa (header `ElevenLabs-Signature: t=..,v0=..`), secret =
+     `ELEVENLABS_WEBHOOK_SECRET`.
    - Tools: `https://api-production-a1865.up.railway.app/webhooks/elevenlabs/tool`
-   - HMAC secret: vedi `ELEVENLABS_WEBHOOK_SECRET` su Railway api.
+     — NON firmati da ElevenLabs: ogni tool deve avere in `api_schema.request_headers`
+     l'header `X-Tool-Secret: <ELEVENLABS_TOOL_SECRET>`.
 
-4. **Disattiva mock**: su Railway api, rimuovi (o setta a `false`) `FORCE_MOCK_VOICE`.
-
-5. **Numero operatore per transfer**: Su Railway api:
+5. **Warm transfer**: nativo ElevenLabs. Aggiungi all'agent il system tool
+   `transfer_to_number` con il numero operatore (Giuseppe). Non serve più il
+   conference Twilio. `DEFAULT_OPERATOR_PHONE` su Railway api resta come riferimento:
    ```
    DEFAULT_OPERATOR_PHONE=+39...   # cellulare di Giuseppe o operatore designato
    ```
+
+6. **Disattiva mock**: su Railway api, rimuovi (o setta a `false`) `FORCE_MOCK_VOICE`.
+   Il provider reale parte quando `ELEVENLABS_API_KEY` + `ELEVENLABS_AGENT_ID` +
+   `ELEVENLABS_AGENT_PHONE_NUMBER_ID` sono tutti presenti.
 
 ### Priorità 2 — login dashboard e calendario
 
@@ -516,7 +530,7 @@ I 3 service sono indipendenti. Modifica solo dashboard? `railway up --service da
 
 ## Persone & ruoli
 
-- **Cliente finale**: Giuseppe Luzzi (LGT Solution, Palermo)
+- **Cliente finale**: Giuseppe Luzzi (LGT Solution SRL, sede legale Via Santa Chiara 10, Selvazzano Dentro PD)
 - **Sviluppatore (utente di Claude)**: Matteo Ferrillo (matteoferrillo@gmail.com)
 - **Sviluppato per conto di**: Altalogik (Advanced Technology & AI Engineering)
 - **Account GitHub**: RubbinRubbin (privato)

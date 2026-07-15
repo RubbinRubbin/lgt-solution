@@ -1,9 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { prisma } from '@lgt/shared/db';
 import { config } from '../config.js';
 import { summarizeCall, type RawTranscriptTurn } from '../voice/post-call-summary.js';
-import { getVoiceProvider } from '../voice/index.js';
 import {
   getQueue,
   QUEUE_NAMES,
@@ -16,10 +15,16 @@ import {
  *
  * Eventi:
  *   /post-call    — chiamata terminata: arriva conversation_id, transcript, audio
- *   /tool         — tool call dall'agent (book_appointment, transfer_to_human, ecc.)
+ *   /tool         — tool call dall'agent (book_appointment, mark_do_not_call, ecc.)
  *
- * Signature verification via X-Eleven-Signature (HMAC-SHA256 con
- * ELEVENLABS_WEBHOOK_SECRET configurato sul dashboard ElevenLabs).
+ * Sicurezza — DUE meccanismi diversi perché ElevenLabs firma solo i post-call:
+ *   - /post-call  → firma HMAC nativa ElevenLabs. Header `ElevenLabs-Signature`
+ *                   nel formato `t=<unix_ts>,v0=<hmac_sha256_hex>` calcolato su
+ *                   `"<t>.<raw_body>"` con ELEVENLABS_WEBHOOK_SECRET. Include
+ *                   protezione replay (tolleranza 30 min).
+ *   - /tool       → i tool webhook NON sono firmati da ElevenLabs. Li proteggiamo
+ *                   con uno shared secret in header `X-Tool-Secret`, configurato
+ *                   in `api_schema.request_headers` di ogni tool.
  */
 
 interface ElevenPostCallPayload {
@@ -45,10 +50,34 @@ interface ElevenToolPayload {
   dynamic_variables?: Record<string, string>;
 }
 
-function verifyHmac(rawBody: string, signature: string | undefined, secret: string): boolean {
-  if (!signature) return false;
-  const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
-  const provided = signature.replace(/^sha256=/, '');
+/** Request con raw body catturato dal content-type parser (per verifica firma). */
+type RawBodyRequest = FastifyRequest & { rawBody?: string };
+
+/**
+ * Verifica la firma nativa ElevenLabs sul webhook post-call.
+ * Header: `t=<unix_ts>,v0=<hmac_sha256_hex(`<t>.<raw_body>`)>`.
+ */
+function verifyElevenSignature(
+  rawBody: string,
+  header: string | undefined,
+  secret: string,
+): boolean {
+  if (!header) return false;
+  const parts = header.split(',').map((p) => p.trim());
+  const tPart = parts.find((p) => p.startsWith('t='));
+  const vPart = parts.find((p) => p.startsWith('v0='));
+  if (!tPart || !vPart) return false;
+
+  const timestamp = tPart.slice(2);
+  const provided = vPart.slice(3);
+
+  // Replay protection: rifiuta timestamp fuori da ±30 min.
+  const ts = Number(timestamp);
+  if (!Number.isFinite(ts)) return false;
+  const nowSec = Date.now() / 1000;
+  if (Math.abs(nowSec - ts) > 30 * 60) return false;
+
+  const expected = createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
   if (provided.length !== expected.length) return false;
   try {
     return timingSafeEqual(Buffer.from(expected), Buffer.from(provided));
@@ -57,12 +86,25 @@ function verifyHmac(rawBody: string, signature: string | undefined, secret: stri
   }
 }
 
+/** Confronto timing-safe fra stringhe (per lo shared secret dei tool). */
+function safeStrEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  if (ab.length !== bb.length) return false;
+  try {
+    return timingSafeEqual(ab, bb);
+  } catch {
+    return false;
+  }
+}
+
 export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
-  // raw body necessario per verifica HMAC
+  // Cattura il raw body ESATTO (non ri-serializzato) per la verifica HMAC.
   app.addContentTypeParser(
     'application/json',
     { parseAs: 'string' },
-    (_req, body, done) => {
+    (req, body, done) => {
+      (req as RawBodyRequest).rawBody = body as string;
       try {
         done(null, JSON.parse(body as string));
       } catch (err) {
@@ -71,19 +113,28 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.addHook('preHandler', async (req, reply) => {
+  // preHandler firma nativa ElevenLabs — SOLO post-call (i post-call sono firmati).
+  const verifyPostCall = async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
     if (!config.ELEVENLABS_WEBHOOK_SECRET) return; // dev mode senza secret
-    const sig = req.headers['x-eleven-signature'] as string | undefined;
-    const raw = (req.body && typeof req.body === 'object'
-      ? JSON.stringify(req.body)
-      : '') as string;
-    if (!verifyHmac(raw, sig, config.ELEVENLABS_WEBHOOK_SECRET)) {
-      app.log.warn({ url: req.url }, 'invalid elevenlabs signature');
+    const raw = (req as RawBodyRequest).rawBody ?? '';
+    const sig = req.headers['elevenlabs-signature'] as string | undefined;
+    if (!verifyElevenSignature(raw, sig, config.ELEVENLABS_WEBHOOK_SECRET)) {
+      app.log.warn({ url: req.url }, 'invalid elevenlabs post-call signature');
       return reply.code(403).send({ error: 'invalid signature' });
     }
-  });
+  };
 
-  app.post('/post-call', async (req, reply) => {
+  // preHandler shared secret — SOLO tool (i tool webhook NON sono firmati).
+  const verifyToolSecret = async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
+    if (!config.ELEVENLABS_TOOL_SECRET) return; // dev mode senza secret
+    const provided = req.headers['x-tool-secret'];
+    if (typeof provided !== 'string' || !safeStrEqual(provided, config.ELEVENLABS_TOOL_SECRET)) {
+      app.log.warn({ url: req.url }, 'invalid or missing tool secret');
+      return reply.code(403).send({ error: 'invalid tool secret' });
+    }
+  };
+
+  app.post('/post-call', { preHandler: verifyPostCall }, async (req, reply) => {
     const payload = req.body as ElevenPostCallPayload;
     const internalCallId =
       payload.metadata?.conversation_initiation_client_data?.dynamic_variables?.internalCallId;
@@ -195,7 +246,7 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  app.post('/tool', async (req) => {
+  app.post('/tool', { preHandler: verifyToolSecret }, async (req) => {
     const payload = req.body as ElevenToolPayload;
     const internalCallId = payload.dynamic_variables?.internalCallId;
 
@@ -255,18 +306,9 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
         return { ok: true };
 
       case 'transfer_to_human': {
-        if (!config.DEFAULT_OPERATOR_PHONE) {
-          app.log.warn('transfer_to_human richiesto ma DEFAULT_OPERATOR_PHONE non configurato');
-          return { ok: false, hint: 'no operator phone configured' };
-        }
-        if (!call.twilioCallSid) {
-          return { ok: false, hint: 'call has no twilioCallSid yet' };
-        }
-        const provider = getVoiceProvider(config, app.log);
-        await provider.transferToHuman({
-          twilioCallSid: call.twilioCallSid,
-          operatorE164: config.DEFAULT_OPERATOR_PHONE,
-        });
+        // Il bridge vero verso l'operatore è gestito NATIVAMENTE da ElevenLabs
+        // (system tool `transfer_to_number` configurato sull'agent con il numero
+        // operatore). Qui registriamo solo lo stato lato DB per analytics.
         await prisma.call.update({
           where: { id: call.id },
           data: {

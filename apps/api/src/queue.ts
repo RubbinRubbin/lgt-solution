@@ -41,7 +41,7 @@ export interface CallDialJobData {
 export interface CallBatchDialJobData {
   listId: string;
   scriptType: 'REFERRAL' | 'RIATTIVAZIONE' | 'WIN_BACK';
-  /** Max chiamate al minuto (rate-limit Twilio + courtesy) */
+  /** Max chiamate al minuto (rate-limit provider + courtesy) */
   callsPerMinute?: number;
 }
 

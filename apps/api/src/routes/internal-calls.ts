@@ -6,21 +6,15 @@ import { getVoiceProvider } from '../voice/index.js';
 import { config } from '../config.js';
 
 /**
- * Endpoint interni chiamati dal worker (BullMQ) per avviare chiamate / transfer / hangup.
+ * Endpoint interni chiamati dal worker (BullMQ) per avviare chiamate.
  * Protetti via shared secret in header `x-internal-token`.
+ *
+ * Il warm transfer non ha più un endpoint dedicato: lo gestisce ElevenLabs
+ * nativamente (system tool `transfer_to_number` sull'agent).
  */
 
 const startSchema = z.object({
   internalCallId: z.string().cuid(),
-});
-
-const transferSchema = z.object({
-  twilioCallSid: z.string().min(1),
-  operatorE164: z.string().min(8),
-});
-
-const hangupSchema = z.object({
-  twilioCallSid: z.string().min(1),
 });
 
 export const internalCallsRoutes: FastifyPluginAsync = async (app) => {
@@ -43,8 +37,8 @@ export const internalCallsRoutes: FastifyPluginAsync = async (app) => {
       include: { contact: { include: { list: true } } },
     });
     if (!call) return reply.code(404).send({ error: 'call not found' });
-    if (call.twilioCallSid) {
-      return reply.code(409).send({ error: 'call already started', twilioCallSid: call.twilioCallSid });
+    if (call.providerCallId) {
+      return reply.code(409).send({ error: 'call already started', providerCallId: call.providerCallId });
     }
 
     const phoneE164 = decrypt(call.contact.phoneEnc);
@@ -59,41 +53,18 @@ export const internalCallsRoutes: FastifyPluginAsync = async (app) => {
         referrerName: call.contact.referrerName ?? undefined,
         agentName: 'Giuseppe',
       },
-      statusCallbackUrl: `${config.PUBLIC_API_URL}/webhooks/twilio/status`,
     });
 
     await prisma.call.update({
       where: { id: call.id },
       data: {
-        twilioCallSid: result.twilioCallSid,
-        elevenConversationId: result.elevenConversationId,
+        providerCallId: result.providerCallId,
+        elevenConversationId: result.conversationId,
         status: 'DIALING',
         startedAt: new Date(),
       },
     });
 
-    return { ok: true, twilioCallSid: result.twilioCallSid };
-  });
-
-  app.post('/transfer', async (req, reply) => {
-    const parsed = transferSchema.safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
-    const provider = getVoiceProvider(config, app.log);
-    await provider.transferToHuman(parsed.data);
-    await prisma.call
-      .update({
-        where: { twilioCallSid: parsed.data.twilioCallSid },
-        data: { transferredAt: new Date(), status: 'TRANSFERRED' },
-      })
-      .catch(() => undefined);
-    return { ok: true };
-  });
-
-  app.post('/hangup', async (req, reply) => {
-    const parsed = hangupSchema.safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
-    const provider = getVoiceProvider(config, app.log);
-    await provider.hangup(parsed.data.twilioCallSid);
-    return { ok: true };
+    return { ok: true, providerCallId: result.providerCallId };
   });
 };

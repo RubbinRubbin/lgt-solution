@@ -174,9 +174,8 @@ model Call {
   contactId           String
   contact             Contact      @relation(fields: [contactId], references: [id])
 
-  // Twilio
-  twilioCallSid       String?      @unique
-  twilioConferenceSid String?
+  // Telefonia (ElevenLabs SIP trunk su DIDWW): id chiamata lato provider
+  providerCallId       String?     @unique
 
   // ElevenLabs
   elevenAgentId       String?
@@ -203,7 +202,7 @@ model Call {
   // Costo (per analytics)
   costCents           Int?
 
-  // Recording URL (Twilio o ElevenLabs)
+  // Recording URL (ElevenLabs audio post-call)
   recordingUrl        String?
 
   createdAt           DateTime     @default(now())

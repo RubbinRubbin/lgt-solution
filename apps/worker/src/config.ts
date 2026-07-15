@@ -14,13 +14,9 @@ const schema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   /** Anthropic per parsing PDF bollette */
   ANTHROPIC_API_KEY: z.string().optional(),
-  /** Resend per email solleciti */
+  /** Resend per email solleciti (canale unico per i reminder). */
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM_EMAIL: z.string().email().optional(),
-  /** Twilio per SMS solleciti (riusiamo le stesse creds del voice) */
-  TWILIO_ACCOUNT_SID: z.string().optional(),
-  TWILIO_AUTH_TOKEN: z.string().optional(),
-  TWILIO_PHONE_NUMBER: z.string().optional(),
   /** Storage path per PDF bollette (default ./uploads/bills, prod: /data/bills su Railway volume) */
   BILL_STORAGE_DIR: z.string().default('./uploads/bills'),
   /** RPO — Registro Pubblico Opposizioni. Obbligatorio per outbound commerciale (DPR 178/2010).

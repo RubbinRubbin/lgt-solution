@@ -26,7 +26,6 @@
     "pino": "^9.5.0",
     "pino-pretty": "^11.3.0",
     "resend": "^4.0.1",
-    "twilio": "^5.4.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

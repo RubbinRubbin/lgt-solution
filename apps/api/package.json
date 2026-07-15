@@ -31,7 +31,6 @@
     "ioredis": "^5.4.1",
     "libphonenumber-js": "^1.11.18",
     "pino-pretty": "^11.3.0",
-    "twilio": "^5.4.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

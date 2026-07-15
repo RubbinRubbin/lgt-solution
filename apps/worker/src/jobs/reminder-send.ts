@@ -1,9 +1,8 @@
 import type { Job } from 'bullmq';
 import type pino from 'pino';
 import { Resend } from 'resend';
-import twilio from 'twilio';
 import { prisma } from '@lgt/shared/db';
-import { decrypt, maskEmail, maskPhone } from '@lgt/shared/encryption';
+import { decrypt, maskEmail } from '@lgt/shared/encryption';
 import type { ReminderTemplate } from '@lgt/shared/schemas';
 
 export interface ReminderSendJobData {
@@ -14,45 +13,41 @@ interface RenderedTemplate {
   subject: string;
   textBody: string;
   htmlBody?: string;
-  smsBody: string;
 }
 
 const TEMPLATES: Record<ReminderTemplate, (vars: Record<string, string>) => RenderedTemplate> = {
   BILL_DUE_REMINDER_T7: (v) => ({
     subject: `Promemoria scadenza bolletta — ${v.supplier}`,
     textBody: `Ciao ${v.firstName},\nti ricordiamo che la bolletta ${v.supplier} di ${v.amount} scade tra 7 giorni (${v.dueDate}).\n\nLGT Solution.`,
-    smsBody: `LGT: Ciao ${v.firstName}, bolletta ${v.supplier} di ${v.amount} scade tra 7 giorni (${v.dueDate}).`,
   }),
   BILL_DUE_REMINDER_T1: (v) => ({
     subject: `Bolletta in scadenza domani — ${v.supplier}`,
     textBody: `Ciao ${v.firstName},\nla bolletta ${v.supplier} di ${v.amount} scade domani (${v.dueDate}).\n\nLGT Solution.`,
-    smsBody: `LGT: Ciao ${v.firstName}, bolletta ${v.supplier} di ${v.amount} scade DOMANI (${v.dueDate}).`,
   }),
   BILL_OVERDUE: (v) => ({
     subject: `Bolletta scaduta — ${v.supplier}`,
     textBody: `Ciao ${v.firstName},\nla bolletta ${v.supplier} di ${v.amount} risulta scaduta il ${v.dueDate}.\nSe l'hai già pagata ignora questo messaggio.\n\nLGT Solution.`,
-    smsBody: `LGT: Bolletta ${v.supplier} di ${v.amount} scaduta il ${v.dueDate}.`,
   }),
   SAVINGS_AVAILABLE: (v) => ({
     subject: `Possibile risparmio sulla tua bolletta`,
     textBody: `Ciao ${v.firstName},\ndall'analisi della tua bolletta ${v.supplier} abbiamo identificato un possibile risparmio di ${v.savings}/anno.\nVuoi un appuntamento gratuito di 30 minuti per il dettaglio?\n\nLGT Solution.`,
-    smsBody: `LGT: ${v.firstName}, possibile risparmio di ${v.savings}/anno sulla tua bolletta. Vuoi un check gratuito?`,
   }),
 };
 
 export interface ReminderSendConfig {
   resendApiKey?: string;
   resendFromEmail?: string;
-  twilioAccountSid?: string;
-  twilioAuthToken?: string;
-  twilioPhoneNumber?: string;
 }
 
+/**
+ * Invio solleciti bollette via email (Resend). Canale unico: email.
+ * (Gli SMS via Twilio sono stati rimossi — architettura DIDWW + ElevenLabs.)
+ */
 export async function processReminderSend(
   job: Job<ReminderSendJobData>,
   cfg: ReminderSendConfig,
   logger: pino.Logger,
-): Promise<{ sent: boolean; channel?: 'EMAIL' | 'SMS'; reason?: string }> {
+): Promise<{ sent: boolean; channel?: 'EMAIL'; reason?: string }> {
   const { reminderId } = job.data;
   const reminder = await prisma.reminder.findUnique({
     where: { id: reminderId },
@@ -109,12 +104,9 @@ export async function processReminderSend(
     savings: '—',
   });
 
-  // Routing canale: usa email se contact.emailEnc presente, altrimenti SMS
-  const tryEmail = reminder.channel === 'EMAIL' && contact.emailEnc;
-
-  if (tryEmail && cfg.resendApiKey && cfg.resendFromEmail) {
+  if (contact.emailEnc && cfg.resendApiKey && cfg.resendFromEmail) {
     const resend = new Resend(cfg.resendApiKey);
-    const email = decrypt(contact.emailEnc!);
+    const email = decrypt(contact.emailEnc);
     await resend.emails.send({
       from: cfg.resendFromEmail,
       to: email,
@@ -123,31 +115,18 @@ export async function processReminderSend(
     });
     await prisma.reminder.update({
       where: { id: reminderId },
-      data: { status: 'SENT', sentAt: new Date(), recipient: maskEmail(email) },
+      data: { status: 'SENT', sentAt: new Date(), recipient: maskEmail(email), channel: 'EMAIL' },
     });
     logger.info({ reminderId, channel: 'EMAIL', recipient: maskEmail(email) }, 'reminder sent');
     return { sent: true, channel: 'EMAIL' };
   }
 
-  if (cfg.twilioAccountSid && cfg.twilioAuthToken && cfg.twilioPhoneNumber) {
-    const phone = decrypt(contact.phoneEnc);
-    const client = twilio(cfg.twilioAccountSid, cfg.twilioAuthToken);
-    await client.messages.create({
-      from: cfg.twilioPhoneNumber,
-      to: phone,
-      body: rendered.smsBody,
-    });
-    await prisma.reminder.update({
-      where: { id: reminderId },
-      data: { status: 'SENT', sentAt: new Date(), recipient: maskPhone(phone), channel: 'SMS' },
-    });
-    logger.info({ reminderId, channel: 'SMS', recipient: maskPhone(phone) }, 'reminder sent');
-    return { sent: true, channel: 'SMS' };
-  }
-
   await prisma.reminder.update({
     where: { id: reminderId },
-    data: { status: 'FAILED', errorMsg: 'no channel configured' },
+    data: {
+      status: 'FAILED',
+      errorMsg: contact.emailEnc ? 'email channel not configured' : 'contact has no email',
+    },
   });
-  return { sent: false, reason: 'no channel configured' };
+  return { sent: false, reason: 'no email channel' };
 }

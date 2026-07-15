@@ -10,7 +10,7 @@ export interface DialJobData {
 
 /**
  * Job `calls.dial`: chiama l'API interna per avviare la chiamata outbound.
- * L'API instanzia il voice provider (ElevenLabs+Twilio) e fa partire la chiamata.
+ * L'API instanzia il voice provider (ElevenLabs via SIP trunk DIDWW) e fa partire la chiamata.
  *
  * Retry automatico via BullMQ se il POST fallisce.
  */

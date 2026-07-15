@@ -116,7 +116,7 @@ export async function processBillParse(
     const reminder = await prisma.reminder.create({
       data: {
         billId,
-        channel: 'EMAIL', // SMS attivo se contact ha mobile e env.RESEND_FROM_EMAIL settato (logica in send)
+        channel: 'EMAIL', // canale unico: email (Resend). Vedi reminder-send.ts
         recipient: '', // resolved at send-time dal contact
         template,
         scheduledAt: new Date(when),

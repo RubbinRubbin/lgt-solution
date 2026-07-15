@@ -1,7 +1,11 @@
 /**
- * Interfacce dei voice provider. Sia il client reale (ElevenLabs+Twilio)
- * sia il mock implementano queste interface, in modo da poter swappare
- * a tempo di runtime in base alle env disponibili.
+ * Interfacce dei voice provider. Sia il client reale (ElevenLabs SIP trunk
+ * su DIDWW) sia il mock implementano queste interface, in modo da poter
+ * swappare a tempo di runtime in base alle env disponibili.
+ *
+ * Il warm transfer NON è più responsabilità del provider: lo gestisce
+ * ElevenLabs nativamente con il system tool `transfer_to_number` configurato
+ * sull'agent (numero operatore dentro la config dell'agent).
  */
 
 import type { ScriptType, ScriptInterpolation } from '@lgt/shared/scripts';
@@ -15,31 +19,18 @@ export interface OutboundCallRequest {
   scriptType: ScriptType;
   /** Variabili da interpolare nello script */
   vars: ScriptInterpolation;
-  /** Webhook URL per status update Twilio (opzionale, default da config) */
-  statusCallbackUrl?: string;
 }
 
 export interface OutboundCallResponse {
-  /** ID lato Twilio della chiamata (call SID) */
-  twilioCallSid: string;
-  /** ID lato ElevenLabs della conversation (può arrivare in callback) */
-  elevenConversationId?: string;
-}
-
-export interface TransferRequest {
-  /** call SID Twilio attiva */
-  twilioCallSid: string;
-  /** Numero operatore umano (E.164) */
-  operatorE164: string;
+  /** ID chiamata lato provider telefonico (SIP call id ElevenLabs) */
+  providerCallId: string;
+  /** ID lato ElevenLabs della conversation */
+  conversationId?: string;
 }
 
 export interface VoiceProvider {
-  /** Inizia una chiamata outbound: Twilio chiama il numero, lo connette all'agent ElevenLabs. */
+  /** Inizia una chiamata outbound: ElevenLabs chiama il numero via SIP trunk DIDWW. */
   startOutboundCall(req: OutboundCallRequest): Promise<OutboundCallResponse>;
-  /** Trasferisce una chiamata in corso a un operatore umano (warm transfer). */
-  transferToHuman(req: TransferRequest): Promise<void>;
-  /** Termina una chiamata in corso. */
-  hangup(twilioCallSid: string): Promise<void>;
   /** Provider name (telemetry / log) */
   readonly name: string;
 }

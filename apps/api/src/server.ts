@@ -6,7 +6,6 @@ import rateLimit from '@fastify/rate-limit';
 import sensible from '@fastify/sensible';
 
 import { healthRoutes } from './routes/health.js';
-import { twilioRoutes } from './routes/twilio.js';
 import { elevenlabsRoutes } from './routes/elevenlabs.js';
 import { internalCallsRoutes } from './routes/internal-calls.js';
 import { config } from './config.js';
@@ -22,7 +21,8 @@ async function buildServer() {
       redact: {
         paths: [
           'req.headers.authorization',
-          'req.headers["x-twilio-signature"]',
+          'req.headers["elevenlabs-signature"]',
+          'req.headers["x-tool-secret"]',
           'req.headers["xi-api-key"]',
           'req.body.password',
           'req.body.phone',
@@ -62,7 +62,6 @@ async function buildServer() {
     allowList: (req) => req.url === '/healthz' || req.url === '/readyz',
   });
 
-  await app.register(twilioRoutes, { prefix: '/webhooks/twilio' });
   await app.register(elevenlabsRoutes, { prefix: '/webhooks/elevenlabs' });
   await app.register(internalCallsRoutes, { prefix: '/internal/calls' });
 
