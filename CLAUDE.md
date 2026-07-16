@@ -179,25 +179,39 @@ Stato al 2026-07-16: verifica indirizzo DIDWW **approvata** (ref MHE-900300), nu
 **+39 049 7988827** attivo e sbloccato (049 Padova, coerente con la sede legale di
 Selvazzano Dentro PD).
 
-**L'INBOUND è cablato e funzionante** — chiamando il numero risponde l'agent:
+**L'INBOUND è VOLUTAMENTE MUTO — non è a preventivo.** L'Offerta N. 154 è
+esplicitamente *"Sistema AI Vocale **Outbound**"* e il Modulo 1 è *"Agente AI Vocale
+**Outbound** con Voce Clonata"*: la parola "inbound" non compare mai. Decisione
+(Matteo, 2026-07-16): il DID **non ha voice_in_trunk assegnato**, chi chiama trova
+occupato. Non "attivare l'inbound" pensando di fare cosa gradita: è fuori scope.
+
+Se un giorno servisse riaccenderlo, il trunk è già pronto e basta riassegnare il DID:
 - DIDWW Voice IN trunk `25de75e9-d2bd-4492-90e5-a86e9e98936f` → R-URI
   `sip:+390497988827@sip.rtc.elevenlabs.io:5060`, TCP, codec PCMU+PCMA, digest auth ON.
-- DID assegnato al trunk; numero importato in ElevenLabs come SIP trunk
+- Numero già importato in ElevenLabs come SIP trunk
   (`phnum_9101kxnnbhv0fgkvjdaktcxs62ts`) e assegnato all'agent.
 - ⚠️ Il formato del numero deve **coincidere** fra R-URI DIDWW e numero importato in
   ElevenLabs (qui: entrambi col `+`), altrimenti la chiamata non viene instradata.
 - ⚠️ `codec_ids` DIDWW: usare **[9,10] = PCMU+PCMA**. Il 7 è G723, che ElevenLabs
   non supporta.
+- ⚠️ **In entrata i tool NON salvano nulla**: il backend identifica la chiamata con
+  `internalCallId`, che esiste solo perché lo genera lui in uscita. Su una chiamata
+  entrante `book_appointment` non crea l'appuntamento, `mark_do_not_call` perde la
+  richiesta e `/post-call` torna 400 (nessuna trascrizione). Prima di riaccendere
+  l'inbound serve cablare Contact/Call dal `system__caller_id` (c'è già `phoneHash`
+  deterministico su Contact per il lookup).
+- Il prompt base dell'agent è oggi un prompt di accoglienza inbound, **inerte**:
+  l'outbound sovrascrive sempre prompt e first_message via override.
 
 **L'OUTBOUND è BLOCCATO** — ed è il core del prodotto (chiamate referral in uscita):
 
-1. 🔴 **Richiedere l'accesso Voice OUT su DIDWW.** `GET/POST /v3/voice_out_trunks`
-   risponde **403 "Access for Customer is Denied"**: il servizio outbound non è
-   abilitato sull'account. Si richiede **solo dal pannello** (Voice > Outbound Trunks
-   > **Get Access**), *non esiste API*. Prerequisiti: account Business con Company
-   Name + Website + VAT/TAX ID. Form: Service Usage Description, Target Regions
-   (Italia), Estimated Monthly Volume, tipo **Business** (non Wholesale). Risposta
-   entro **48h lavorative**.
+1. 🟡 **Accesso Voice OUT DIDWW: RICHIESTO il 2026-07-16, in attesa di risposta via
+   mail** (dichiarata entro 48h lavorative). `GET/POST /v3/voice_out_trunks` risponde
+   **403 "Access for Customer is Denied"** finché non approvano. Si richiede **solo
+   dal pannello** (Voice > Outbound Trunks > **Get Access**), *non esiste API*.
+   **È una tantum PER ACCOUNT, non per cliente**: una volta approvato, il 403 sparisce
+   e i trunk in uscita dei clienti futuri si creano via API senza altre approvazioni.
+   (Per il primo trunk la decisione è: lo crea Matteo a mano dal pannello.)
 
 2. Quando è abilitato: creare il *Voice OUT trunk* (auth `credentials_and_ip`,
    `allowed_sip_ips: ["0.0.0.0/0"]` perché ElevenLabs non pubblica IP statici fuori
