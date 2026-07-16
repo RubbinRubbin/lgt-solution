@@ -168,57 +168,70 @@ luzzi/
 ## Cosa MANCA per andare in produzione "vera"
 
 Il sistema gira ora in **mock mode** (FORCE_MOCK_VOICE=true). Tutto il codice è
-collegato; bastano le credenziali reali per accendere ogni componente. **Nessuna
-modifica al codice è richiesta.** Tutto si fa via Railway dashboard.
+collegato e **nessuna modifica al codice è richiesta**. L'inbound è già attivo; per
+l'outbound il blocco **non è tecnico né di credenziali**: manca l'abilitazione del
+servizio Voice OUT sull'account DIDWW, che va richiesta a mano dal pannello (vedi
+Priorità 1).
 
 ### Priorità 1 — voice agent funzionante (DIDWW SIP + ElevenLabs)
 
-Stato al 2026-07-16: numero **+39 049 7988827** già acquistato su DIDWW (prefisso
-049 Padova, coerente con la sede legale Selvazzano Dentro PD). Verifica indirizzo
-in corso lato DIDWW (ref MHE-900300) — il numero resta `blocked/awaiting_registration`
-finché non approvano (1-2 giorni lavorativi). Voce clonata + agent ElevenLabs +
-tool già creati sull'account del cliente. Manca solo cablare il SIP trunk quando
-DIDWW approva.
+Stato al 2026-07-16: verifica indirizzo DIDWW **approvata** (ref MHE-900300), numero
+**+39 049 7988827** attivo e sbloccato (049 Padova, coerente con la sede legale di
+Selvazzano Dentro PD).
 
-1. **DIDWW → attendere approvazione verifica indirizzo.** Check stato:
-   `GET https://api.didww.com/v3/address_verifications/000ca3ff-6ce9-4a93-8657-9d671adb91ea`
-   (header `Api-Key`). Quando `status: completed`, il numero si sblocca.
+**L'INBOUND è cablato e funzionante** — chiamando il numero risponde l'agent:
+- DIDWW Voice IN trunk `25de75e9-d2bd-4492-90e5-a86e9e98936f` → R-URI
+  `sip:+390497988827@sip.rtc.elevenlabs.io:5060`, TCP, codec PCMU+PCMA, digest auth ON.
+- DID assegnato al trunk; numero importato in ElevenLabs come SIP trunk
+  (`phnum_9101kxnnbhv0fgkvjdaktcxs62ts`) e assegnato all'agent.
+- ⚠️ Il formato del numero deve **coincidere** fra R-URI DIDWW e numero importato in
+  ElevenLabs (qui: entrambi col `+`), altrimenti la chiamata non viene instradata.
+- ⚠️ `codec_ids` DIDWW: usare **[9,10] = PCMU+PCMA**. Il 7 è G723, che ElevenLabs
+  non supporta.
 
-2. **Trunk DIDWW ↔ ElevenLabs** (guida ufficiale: doc.didww.com/integrations/elevenlabs):
-   - **Inbound**: crea un DIDWW *Voice IN trunk* che punta all'URI SIP dell'agent
-     ElevenLabs, e associalo al DID.
-   - **Outbound**: crea un DIDWW *Voice OUT trunk* (credenziali SIP) e importalo in
-     ElevenLabs → Phone Numbers come **SIP trunk**. Da lì ottieni
-     `ELEVENLABS_AGENT_PHONE_NUMBER_ID`.
+**L'OUTBOUND è BLOCCATO** — ed è il core del prodotto (chiamate referral in uscita):
 
-3. **Env su Railway service `api`** (le prime tre già impostate):
+1. 🔴 **Richiedere l'accesso Voice OUT su DIDWW.** `GET/POST /v3/voice_out_trunks`
+   risponde **403 "Access for Customer is Denied"**: il servizio outbound non è
+   abilitato sull'account. Si richiede **solo dal pannello** (Voice > Outbound Trunks
+   > **Get Access**), *non esiste API*. Prerequisiti: account Business con Company
+   Name + Website + VAT/TAX ID. Form: Service Usage Description, Target Regions
+   (Italia), Estimated Monthly Volume, tipo **Business** (non Wholesale). Risposta
+   entro **48h lavorative**.
+
+2. Quando è abilitato: creare il *Voice OUT trunk* (auth `credentials_and_ip`,
+   `allowed_sip_ips: ["0.0.0.0/0"]` perché ElevenLabs non pubblica IP statici fuori
+   dai piani enterprise — la sicurezza sta nelle credenziali digest), assegnargli il
+   DID, e poi `PATCH /v1/convai/phone-numbers/phnum_9101kxnnbhv0fgkvjdaktcxs62ts`
+   con `outbound_trunk_config: { address, transport, credentials }`.
+
+3. **Env su Railway service `api`** — ✅ già tutte impostate e verificate:
    ```
-   ELEVENLABS_API_KEY=...
-   ELEVENLABS_AGENT_ID=agent_1601kxkca4tvfzmbkxvy2r4pts4s
-   ELEVENLABS_VOICE_ID=LDW1CEpJMmmn8lkXA474
-   ELEVENLABS_AGENT_PHONE_NUMBER_ID=...   # dal punto 2 (import SIP trunk in ElevenLabs)
-   ELEVENLABS_WEBHOOK_SECRET=...          # HMAC post-call (ElevenLabs → Settings → Webhooks)
-   ELEVENLABS_TOOL_SECRET=...             # shared secret per i tool webhook (header X-Tool-Secret)
-   ```
-
-4. **Webhook ElevenLabs** (dashboard ElevenLabs → Conversational AI):
-   - Post-call: `https://api-production-a1865.up.railway.app/webhooks/elevenlabs/post-call`
-     — firmato HMAC nativa (header `ElevenLabs-Signature: t=..,v0=..`), secret =
-     `ELEVENLABS_WEBHOOK_SECRET`.
-   - Tools: `https://api-production-a1865.up.railway.app/webhooks/elevenlabs/tool`
-     — NON firmati da ElevenLabs: ogni tool deve avere in `api_schema.request_headers`
-     l'header `X-Tool-Secret: <ELEVENLABS_TOOL_SECRET>`.
-
-5. **Warm transfer**: nativo ElevenLabs. Aggiungi all'agent il system tool
-   `transfer_to_number` con il numero operatore (Giuseppe). Non serve più il
-   conference Twilio. `DEFAULT_OPERATOR_PHONE` su Railway api resta come riferimento:
-   ```
-   DEFAULT_OPERATOR_PHONE=+39...   # cellulare di Giuseppe o operatore designato
+   ELEVENLABS_API_KEY / ELEVENLABS_AGENT_ID / ELEVENLABS_VOICE_ID
+   ELEVENLABS_AGENT_PHONE_NUMBER_ID=phnum_9101kxnnbhv0fgkvjdaktcxs62ts
+   ELEVENLABS_WEBHOOK_SECRET=wsec_...     # secret HMAC post-call, prefisso incluso
+   ELEVENLABS_TOOL_SECRET=...             # shared secret tool (header X-Tool-Secret)
    ```
 
-6. **Disattiva mock**: su Railway api, rimuovi (o setta a `false`) `FORCE_MOCK_VOICE`.
-   Il provider reale parte quando `ELEVENLABS_API_KEY` + `ELEVENLABS_AGENT_ID` +
-   `ELEVENLABS_AGENT_PHONE_NUMBER_ID` sono tutti presenti.
+4. **Webhook ElevenLabs** — ✅ configurati e testati in produzione (9/9):
+   - Post-call `…/webhooks/elevenlabs/post-call`: webhook creato via API
+     (`POST /v1/workspace/webhooks` con `settings.auth_type: "hmac"` → restituisce
+     `webhook_secret`; poi `PATCH /v1/convai/settings` con `post_call_webhook_id`).
+     La firma usa il secret **intero, prefisso `wsec_` incluso**, come chiave HMAC
+     su `"{timestamp}.{rawBody}"` (verificato sul sorgente dell'SDK).
+   - Tools `…/webhooks/elevenlabs/tool`: NON firmati da ElevenLabs → tutti e 4 i tool
+     hanno `X-Tool-Secret` in `api_schema.request_headers`.
+
+5. **Warm transfer**: il system tool nativo `transfer_to_number` **non è ancora
+   aggiunto**. Attenzione: convive male col webhook tool `transfer_to_human` (l'LLM
+   rischia di chiamarne solo uno — `transfer_to_number` fa il bridge, `transfer_to_human`
+   scrive su DB). Da decidere prima di aggiungerlo, insieme a `DEFAULT_OPERATOR_PHONE`
+   (+39 329 9735269, cellulare di Giuseppe).
+
+6. **Disattiva mock**: `FORCE_MOCK_VOICE=false` su Railway api **solo dopo** che
+   l'outbound trunk è attivo (punti 1-2). Il provider reale parte quando
+   `ELEVENLABS_API_KEY` + `ELEVENLABS_AGENT_ID` + `ELEVENLABS_AGENT_PHONE_NUMBER_ID`
+   sono tutti presenti.
 
 ### Priorità 2 — login dashboard e calendario
 
