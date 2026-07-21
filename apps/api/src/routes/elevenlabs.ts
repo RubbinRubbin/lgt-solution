@@ -27,18 +27,56 @@ import {
  *                   in `api_schema.request_headers` di ogni tool.
  */
 
-interface ElevenPostCallPayload {
+/**
+ * Corpo del post-call. ATTENZIONE alla forma esatta: ElevenLabs incapsula tutto
+ * in `{ type, event_timestamp, data: {...} }`, e `conversation_initiation_client_data`
+ * è FRATELLO di `metadata`, non figlio. Leggerlo al livello sbagliato significa
+ * `internalCallId` undefined → 400 su ogni singola chiamata (nessuna trascrizione,
+ * nessun riepilogo, nessun appuntamento), e il bug si vede solo in produzione.
+ * Doc: https://elevenlabs.io/docs/eleven-agents/workflows/post-call-webhooks
+ */
+interface ElevenPostCallData {
   conversation_id: string;
   agent_id: string;
-  status: string;
+  /** "done" | "failed" | ... */
+  status?: string;
   transcript?: Array<{ role: 'agent' | 'user'; message: string; time_in_call_secs?: number }>;
   metadata?: {
-    /** Le dynamic_variables che abbiamo passato in start outbound */
-    conversation_initiation_client_data?: {
-      dynamic_variables?: Record<string, string>;
-    };
+    start_time_unix_secs?: number;
+    call_duration_secs?: number;
+    /** Costo in CREDITI ElevenLabs, non in centesimi di euro. */
+    cost?: number;
+    termination_reason?: string;
+  };
+  analysis?: {
+    /** "success" | "failure" | "unknown" */
+    call_successful?: string;
+    transcript_summary?: string;
+  };
+  /** Le dynamic_variables che abbiamo passato in start outbound */
+  conversation_initiation_client_data?: {
+    dynamic_variables?: Record<string, string>;
   };
   audio_url?: string;
+}
+
+interface ElevenPostCallEnvelope {
+  type?: string;
+  event_timestamp?: number;
+  data?: ElevenPostCallData;
+}
+
+/**
+ * Estrae il payload utile dalla busta. Accetta anche la forma non incapsulata,
+ * così un eventuale cambio di formato lato ElevenLabs non ci lascia a terra.
+ */
+function unwrapPostCall(body: unknown): ElevenPostCallData | undefined {
+  const env = body as ElevenPostCallEnvelope | ElevenPostCallData | undefined;
+  if (!env || typeof env !== 'object') return undefined;
+  const withData = env as ElevenPostCallEnvelope;
+  if (withData.data && typeof withData.data === 'object') return withData.data;
+  const flat = env as ElevenPostCallData;
+  return flat.conversation_id ? flat : undefined;
 }
 
 interface ElevenToolPayload {
@@ -48,6 +86,75 @@ interface ElevenToolPayload {
   parameters: Record<string, unknown>;
   /** Le dynamic_variables (incluso internalCallId) */
   dynamic_variables?: Record<string, string>;
+}
+
+type FinalCallStatus =
+  | 'COMPLETED'
+  | 'NO_ANSWER'
+  | 'BUSY'
+  | 'VOICEMAIL'
+  | 'FAILED'
+  | 'TRANSFERRED';
+
+/**
+ * Deduce lo stato finale della chiamata dal payload ElevenLabs.
+ *
+ * Il criterio di "non ha risposto" è l'assenza di turni utente: se dall'altra
+ * parte nessuno ha mai parlato, o non hanno risposto o è partita la segreteria.
+ * È volutamente conservativo — meglio richiamare una volta di troppo che
+ * archiviare come "completata" una chiamata che il contatto non ha mai sentito.
+ */
+function deriveCallStatus(
+  currentStatus: string,
+  payload: ElevenPostCallData,
+  userTurns: number,
+): FinalCallStatus {
+  // Il trasferimento a operatore è già stato registrato dal tool: non sovrascriverlo.
+  if (currentStatus === 'TRANSFERRED') return 'TRANSFERRED';
+
+  const reason = (payload.metadata?.termination_reason ?? '').toLowerCase();
+  if (reason.includes('voicemail') || reason.includes('answering_machine')) return 'VOICEMAIL';
+  if (reason.includes('busy')) return 'BUSY';
+  if (reason.includes('no_answer') || reason.includes('noanswer')) return 'NO_ANSWER';
+
+  if (payload.status === 'failed') return 'FAILED';
+  if (userTurns === 0) return 'NO_ANSWER';
+  return 'COMPLETED';
+}
+
+/**
+ * Crea o aggiorna l'appuntamento della chiamata e accoda il job Google Calendar.
+ *
+ * Idempotente: `Appointment.callId` è unique, quindi se arriva prima il tool
+ * `book_appointment` e poi il riepilogo post-call, il secondo aggiorna invece di
+ * duplicare. Anche il job calendario è idempotente (usa `googleEventId`).
+ */
+async function ensureAppointment(args: {
+  callId: string;
+  contactId: string;
+  scheduledAt: Date;
+  durationMin?: number;
+  notes?: string;
+}): Promise<string> {
+  const durationMin = args.durationMin ?? 30;
+  const appt = await prisma.appointment.upsert({
+    where: { callId: args.callId },
+    create: {
+      callId: args.callId,
+      contactId: args.contactId,
+      scheduledAt: args.scheduledAt,
+      durationMin,
+      notes: args.notes,
+    },
+    update: { scheduledAt: args.scheduledAt, durationMin, notes: args.notes },
+  });
+  const queue = getQueue(QUEUE_NAMES.CALENDAR_CREATE_EVENT, config.REDIS_URL);
+  const data: CalendarCreateEventJobData = { appointmentId: appt.id };
+  await queue.add('create', data, {
+    attempts: 5,
+    backoff: { type: 'exponential', delay: 5_000 },
+  });
+  return appt.id;
 }
 
 /** Request con raw body catturato dal content-type parser (per verifica firma). */
@@ -113,9 +220,22 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  // In produzione i secret sono obbligatori: senza, questi endpoint sarebbero
+  // pubblici e non autenticati. Meglio rifiutare tutto e accorgersene subito
+  // che accettare in chiaro payload che scrivono su DB.
+  const isProd = config.NODE_ENV === 'production';
+  if (isProd && (!config.ELEVENLABS_WEBHOOK_SECRET || !config.ELEVENLABS_TOOL_SECRET)) {
+    app.log.error(
+      'ELEVENLABS_WEBHOOK_SECRET/ELEVENLABS_TOOL_SECRET mancanti in produzione: webhook chiusi',
+    );
+  }
+
   // preHandler firma nativa ElevenLabs — SOLO post-call (i post-call sono firmati).
   const verifyPostCall = async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
-    if (!config.ELEVENLABS_WEBHOOK_SECRET) return; // dev mode senza secret
+    if (!config.ELEVENLABS_WEBHOOK_SECRET) {
+      if (isProd) return reply.code(503).send({ error: 'webhook secret not configured' });
+      return; // dev locale senza secret
+    }
     const raw = (req as RawBodyRequest).rawBody ?? '';
     const sig = req.headers['elevenlabs-signature'] as string | undefined;
     if (!verifyElevenSignature(raw, sig, config.ELEVENLABS_WEBHOOK_SECRET)) {
@@ -126,7 +246,10 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
 
   // preHandler shared secret — SOLO tool (i tool webhook NON sono firmati).
   const verifyToolSecret = async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
-    if (!config.ELEVENLABS_TOOL_SECRET) return; // dev mode senza secret
+    if (!config.ELEVENLABS_TOOL_SECRET) {
+      if (isProd) return reply.code(503).send({ error: 'tool secret not configured' });
+      return; // dev locale senza secret
+    }
     const provided = req.headers['x-tool-secret'];
     if (typeof provided !== 'string' || !safeStrEqual(provided, config.ELEVENLABS_TOOL_SECRET)) {
       app.log.warn({ url: req.url }, 'invalid or missing tool secret');
@@ -135,9 +258,13 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
   };
 
   app.post('/post-call', { preHandler: verifyPostCall }, async (req, reply) => {
-    const payload = req.body as ElevenPostCallPayload;
+    const payload = unwrapPostCall(req.body);
+    if (!payload) {
+      app.log.warn('post-call with malformed payload');
+      return reply.code(400).send({ error: 'malformed payload' });
+    }
     const internalCallId =
-      payload.metadata?.conversation_initiation_client_data?.dynamic_variables?.internalCallId;
+      payload.conversation_initiation_client_data?.dynamic_variables?.internalCallId;
 
     if (!internalCallId) {
       app.log.warn({ conv: payload.conversation_id }, 'post-call without internalCallId');
@@ -174,15 +301,44 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
       },
     });
 
+    // 2. Chiudi il ciclo di vita della chiamata.
+    // Senza questo lo status resta DIALING per sempre: la re-call non parte mai,
+    // batch-dial salta il contatto come "già in corso" e in dashboard durata ed
+    // esito restano vuoti.
+    const durationSec = payload.metadata?.call_duration_secs ?? null;
+    const startedUnix = payload.metadata?.start_time_unix_secs;
+    const endedAt =
+      startedUnix != null
+        ? new Date((startedUnix + (durationSec ?? 0)) * 1000)
+        : new Date();
+    const userTurns = turns.filter((t) => t.role === 'user').length;
+    const finalStatus = deriveCallStatus(call.status, payload, userTurns);
+
     await prisma.call.update({
       where: { id: call.id },
       data: {
         elevenConversationId: payload.conversation_id,
         recordingUrl: payload.audio_url ?? call.recordingUrl,
+        status: finalStatus,
+        endedAt,
+        durationSec,
       },
     });
 
-    // 2. Genera summary con Claude (se ANTHROPIC_API_KEY è configurato)
+    // 3. Nessuna risposta → programma la re-call (deliverable "re-call automatica").
+    // La policy (max 4 tentativi, backoff, fasce orarie) sta nel worker `calls.recall`.
+    if (finalStatus === 'NO_ANSWER' || finalStatus === 'BUSY' || finalStatus === 'VOICEMAIL') {
+      const queue = getQueue(QUEUE_NAMES.CALLS_RECALL, config.REDIS_URL);
+      const data: CallRecallJobData = { internalCallId: call.id };
+      await queue.add('recall', data, {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5_000 },
+      });
+      app.log.info({ callId: call.id, finalStatus }, 'no answer — recall enqueued');
+      return { ok: true, status: finalStatus, recallEnqueued: true };
+    }
+
+    // 4. Genera summary con Claude (se ANTHROPIC_API_KEY è configurato)
     if (config.ANTHROPIC_API_KEY && turns.length > 0) {
       try {
         const callWithList = await prisma.call.findUnique({
@@ -219,20 +375,12 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
 
         // Se l'agent ha fissato un appuntamento, crea l'Appointment + enqueue calendar job
         if (summary.outcome === 'APPOINTMENT_BOOKED' && summary.appointment) {
-          const appt = await prisma.appointment.create({
-            data: {
-              callId: call.id,
-              contactId: call.contactId,
-              scheduledAt: new Date(summary.appointment.scheduledAt),
-              durationMin: summary.appointment.durationMin,
-              notes: summary.appointment.notes,
-            },
-          });
-          const queue = getQueue(QUEUE_NAMES.CALENDAR_CREATE_EVENT, config.REDIS_URL);
-          const data: CalendarCreateEventJobData = { appointmentId: appt.id };
-          await queue.add('create', data, {
-            attempts: 5,
-            backoff: { type: 'exponential', delay: 5_000 },
+          await ensureAppointment({
+            callId: call.id,
+            contactId: call.contactId,
+            scheduledAt: new Date(summary.appointment.scheduledAt),
+            durationMin: summary.appointment.durationMin,
+            notes: summary.appointment.notes,
           });
         }
       } catch (err) {
@@ -241,9 +389,23 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
           'failed to summarize call',
         );
       }
+    } else if (payload.analysis?.transcript_summary) {
+      // Fallback senza ANTHROPIC_API_KEY: salva almeno il riepilogo che ElevenLabs
+      // produce da sé, così la dashboard non resta vuota. L'outcome strutturato
+      // (e quindi l'appuntamento dedotto dal testo) richiede comunque Claude.
+      await prisma.call.update({
+        where: { id: call.id },
+        data: {
+          summary: {
+            source: 'elevenlabs',
+            text: payload.analysis.transcript_summary,
+            callSuccessful: payload.analysis.call_successful ?? null,
+          } as unknown as object,
+        },
+      });
     }
 
-    return { ok: true };
+    return { ok: true, status: finalStatus, durationSec };
   });
 
   app.post('/tool', { preHandler: verifyToolSecret }, async (req) => {
@@ -300,10 +462,39 @@ export const elevenlabsRoutes: FastifyPluginAsync = async (app) => {
         return { ok: true, callbackAt };
       }
 
-      case 'book_appointment':
-        // L'Appointment viene creato in /post-call dal summary strutturato.
-        // Qui logghiamo solo per analytics: ElevenLabs ha già confermato vocalmente.
-        return { ok: true };
+      case 'book_appointment': {
+        // L'appuntamento lo crea QUESTO tool, non il riepilogo post-call: il tool
+        // riceve la data che il cliente ha confermato a voce, mentre il riepilogo
+        // è una deduzione di un LLM e richiede ANTHROPIC_API_KEY. Farlo qui
+        // significa che l'appuntamento esiste anche senza Claude configurato.
+        const rawAt = payload.parameters.scheduledAt as string | undefined;
+        if (!rawAt) return { ok: false, hint: 'missing scheduledAt' };
+        const scheduledAt = new Date(rawAt);
+        if (Number.isNaN(scheduledAt.getTime())) {
+          app.log.warn({ callId: call.id, rawAt }, 'book_appointment: data non valida');
+          return { ok: false, hint: 'invalid scheduledAt' };
+        }
+
+        const durationRaw = payload.parameters.durationMin;
+        const durationMin =
+          typeof durationRaw === 'number' && durationRaw > 0 ? Math.round(durationRaw) : 30;
+
+        const appointmentId = await ensureAppointment({
+          callId: call.id,
+          contactId: call.contactId,
+          scheduledAt,
+          durationMin,
+          notes: payload.parameters.notes as string | undefined,
+        });
+
+        await prisma.call.update({
+          where: { id: call.id },
+          data: { outcome: 'APPOINTMENT_BOOKED' },
+        });
+
+        app.log.info({ callId: call.id, appointmentId, scheduledAt }, 'appointment booked');
+        return { ok: true, appointmentId, scheduledAt: scheduledAt.toISOString() };
+      }
 
       case 'transfer_to_human': {
         // Il bridge vero verso l'operatore è gestito NATIVAMENTE da ElevenLabs

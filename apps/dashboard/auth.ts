@@ -1,13 +1,34 @@
+import { timingSafeEqual } from 'node:crypto';
 import NextAuth from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import { prisma } from '@lgt/shared/db';
 import authConfig from './auth.config';
 
-// Credenziali statiche del singolo account admin LGT.
-// Cambiate solo qui (e poi redeploy della dashboard) — non sono in DB.
-const ADMIN_EMAIL = 'admin@lgt.it';
-const ADMIN_PASSWORD = 'lgt2026';
-const ADMIN_NAME = 'Amministratore LGT';
+// Credenziali del singolo account admin LGT.
+// La password vive SOLO nelle env var (Railway → service dashboard), mai nel
+// sorgente: il repo è condiviso e una password committata resta nella storia
+// di git anche dopo averla cambiata.
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL ?? 'admin@lgt.it').trim().toLowerCase();
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? '';
+const ADMIN_NAME = process.env.ADMIN_NAME ?? 'Amministratore LGT';
+
+if (!ADMIN_PASSWORD && process.env.NODE_ENV === 'production') {
+  // Fail-closed: senza password configurata nessuno entra, invece di ripiegare
+  // su un default noto.
+  console.error('[auth] ADMIN_PASSWORD non impostata: il login è disabilitato.');
+}
+
+/** Confronto a tempo costante, per non far trapelare la password carattere per carattere. */
+function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  if (ab.length !== bb.length) return false;
+  try {
+    return timingSafeEqual(ab, bb);
+  } catch {
+    return false;
+  }
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
@@ -26,7 +47,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const email = typeof creds?.email === 'string' ? creds.email.trim().toLowerCase() : '';
         const password = typeof creds?.password === 'string' ? creds.password : '';
 
-        if (email !== ADMIN_EMAIL || password !== ADMIN_PASSWORD) {
+        if (!ADMIN_PASSWORD) return null;
+        if (!safeEqual(email, ADMIN_EMAIL) || !safeEqual(password, ADMIN_PASSWORD)) {
           return null;
         }
 
