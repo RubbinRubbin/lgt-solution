@@ -20,7 +20,7 @@ cliente: **Giuseppe Luzzi**). Sviluppato per conto di **Altalogik** (offerta N. 
 **Stato (al 2026-06-23):**
 - 7 fasi su 7 completate, codice 100% scritto e testato
 - Repository GitHub: https://github.com/RubbinRubbin/lgt-solution (privato)
-- Deploy live su Railway in **mock mode** (FORCE_MOCK_VOICE=true)
+- Deploy live su Railway con **provider voce reale** (FORCE_MOCK_VOICE=false dal 2026-07-21)
 - Dashboard, API, Worker tutti SUCCESS, healthcheck verde, DB raggiungibile
 - 13k+ LOC, **43 unit test verdi**, typecheck verde su 5 pacchetti
 - **Font ridisegnato**: Inter (UI) + Space Grotesk (display/numeri) + JetBrains Mono — niente più Fraunces serif
@@ -189,11 +189,17 @@ luzzi/
 
 ## Cosa MANCA per andare in produzione "vera"
 
-Il sistema gira ora in **mock mode** (FORCE_MOCK_VOICE=true). L'inbound è
-volutamente muto (fuori preventivo). Per l'outbound manca **solo** il trunk Voice
-OUT su DIDWW (vedi Priorità 1): l'agent, la voce clonata, i 4 tool, il post-call
-firmato e il ciclo di vita della chiamata sono verificati end-to-end contro
-produzione (19/19).
+La catena telefonica è **completa e verificata su chiamata reale** (2026-07-21):
+trunk DIDWW → ElevenLabs → squillo sul cellulare → post-call webhook → Call chiusa
+a DB. L'inbound resta volutamente muto (fuori preventivo).
+
+🔴 **Unico blocco residuo: l'abbonamento ElevenLabs è `past_due`.** Ogni
+conversazione muore dopo ~1 secondo con `termination_reason: "This request cannot
+be processed due to a payment issue."` (`GET /v1/user/subscription` →
+`status: "past_due"`, `has_open_invoices: true`, fattura aperta 26,84 USD sul tier
+creator, account `giuseppeluzzi2025@gmail.com`). **Non è un problema di codice né di
+telefonia**: la chiamata esce, squilla e viene risposta: è ElevenLabs che rifiuta di
+far girare l'LLM. Va pagata la fattura, poi il primo test passa senza altre modifiche.
 
 **Credenziali di terzi ancora da procurare** — senza queste tre cose alcuni
 deliverable restano a metà, e nessuna è un problema di codice:
@@ -242,9 +248,10 @@ Se un giorno servisse riaccenderlo, il trunk è già pronto e basta riassegnare 
 - Il prompt base dell'agent è oggi un prompt di accoglienza inbound, **inerte**:
   l'outbound sovrascrive sempre prompt e first_message via override.
 
-**L'OUTBOUND è BLOCCATO** — ed è il core del prodotto (chiamate referral in uscita):
+**L'OUTBOUND è CABLATO E VERIFICATO** dal 2026-07-21 (unico blocco residuo: la
+fattura ElevenLabs non pagata, vedi "Cosa MANCA"):
 
-1. 🟡 **Accesso Voice OUT DIDWW: sono DUE abilitazioni distinte, non una.**
+1. ✅ **Accesso Voice OUT DIDWW: sono DUE abilitazioni distinte, non una.**
    - **(a) Servizio outbound** — pannello, Voice > Outbound Trunks > **Get Access**.
      Ottenuta il 2026-07-21. Da qui si creano i trunk **dal pannello**.
    - **(b) Gestione dei trunk via API** — **NON è inclusa in (a)** e non si richiede
@@ -253,22 +260,37 @@ Se un giorno servisse riaccenderlo, il trunk è già pronto e basta riassegnare 
      *"Voice out trunk management via API is not enabled by default."*
      Finché manca, `GET`/`POST /v3/voice_out_trunks` rispondono **403 "Access for
      Customer is Denied"** anche con il servizio attivo e il pannello funzionante.
-     Verificato il 2026-07-21: non è la chiave (`/balance`, `/dids` → 200 con la
-     stessa) e non è la versione API (403 su tutte le `Api-Version` provate).
+     **Sbloccata il 2026-07-21** → i trunk dei clienti futuri si creano via API.
    Entrambe sono **una tantum PER ACCOUNT, non per cliente**.
 
-   Creato il trunk, servono due cose dal pannello: l'**Address** (FQDN di
-   terminazione, es. `fra.eu.out.didww.com`, TCP o TLS) e le **credenziali digest**
-   (icona chiave sulla riga del trunk). Poi `PATCH` del phone number ElevenLabs.
-   Prova che è l'unico blocco rimasto: `POST /v1/convai/sip-trunk/outbound-call` →
-   400 *"SIP trunk configuration is incorrect for the number +390497988827"*,
-   perché il numero ha `supports_outbound: false` / `outbound_trunk: null`.
+2. ✅ **Voice OUT trunk creato via API il 2026-07-21**:
+   `095c7d3a-5130-4c8a-b350-29089d44edee` — *"LGT Luzzi -> ElevenLabs"*,
+   `external_reference_id: "lgt-solution"`.
+   - auth `credentials_and_ip`, `allowed_sip_ips: ["0.0.0.0/0"]` (ElevenLabs non
+     pubblica IP statici fuori dai piani enterprise: la sicurezza sta nel digest)
+   - `allow_any_did_as_cli: false` + relationship `dids` = solo il DID di LGT, così
+     il trunk non può presentare CLI di altri clienti dell'account e i CDR sono
+     attribuibili per cliente
+   - `on_cli_mismatch_action: "reject_call"` (la doc cita `replace_cli`: **l'API lo
+     rifiuta**, i valori buoni sono `send_original_cli` e `reject_call`)
+   - `default_dst_action: "reject_all"` + `dst_prefixes: ["39"]` → se le credenziali
+     trapelano si può chiamare solo l'Italia, non il resto del mondo
+   - `capacity_limit: 10` — **deve restare ≥ della concurrency del worker
+     `calls.dial`** (`apps/worker/src/index.ts`, oggi 10): se il trunk è più stretto,
+     le chiamate in eccesso tornano 503 e finiscono FAILED senza motivo apparente
+   - vincoli scoperti a mano: `threshold_amount` ≥ 50, `allowed_rtp_ips` non accetta
+     `0.0.0.0/0` (va `null`)
 
-2. Quando è abilitato: creare il *Voice OUT trunk* (auth `credentials_and_ip`,
-   `allowed_sip_ips: ["0.0.0.0/0"]` perché ElevenLabs non pubblica IP statici fuori
-   dai piani enterprise — la sicurezza sta nelle credenziali digest), assegnargli il
-   DID, e poi `PATCH /v1/convai/phone-numbers/phnum_9101kxnnbhv0fgkvjdaktcxs62ts`
-   con `outbound_trunk_config: { address, transport, credentials }`.
+   Numero ElevenLabs collegato: `PATCH /v1/convai/phone-numbers/phnum_9101kxnnbhv0fgkvjdaktcxs62ts`
+   con `outbound_trunk_config: { address: "fra.eu.out.didww.com", transport: "tcp",
+   media_encryption: "disabled", credentials: {...}, enabled_codecs: ["PCMU/8000","PCMA/8000"] }`
+   → `supports_outbound: true`. Il POP di terminazione per l'Italia è **FRA**
+   (`fra.eu.out.didww.com` → 46.19.210.19).
+
+   **Diagnostica SIP**: il numero ha `store_sip_messages: true`, quindi
+   `GET /v1/convai/conversations/{id}/sip-messages` restituisce l'intero dialogo SIP
+   (INVITE → 401 → digest → 180 Ringing → 200 OK → BYE). È il modo più veloce per
+   capire se un fallimento è di rete/telefonia o di ElevenLabs.
 
 3. **Env su Railway service `api`** — ✅ già tutte impostate e verificate:
    ```
@@ -293,10 +315,21 @@ Se un giorno servisse riaccenderlo, il trunk è già pronto e basta riassegnare 
    scrive su DB). Da decidere prima di aggiungerlo, insieme a `DEFAULT_OPERATOR_PHONE`
    (+39 329 9735269, cellulare di Giuseppe).
 
-6. **Disattiva mock**: `FORCE_MOCK_VOICE=false` su Railway api **solo dopo** che
-   l'outbound trunk è attivo (punti 1-2). Il provider reale parte quando
-   `ELEVENLABS_API_KEY` + `ELEVENLABS_AGENT_ID` + `ELEVENLABS_AGENT_PHONE_NUMBER_ID`
-   sono tutti presenti.
+6. ✅ **Mock disattivato**: `FORCE_MOCK_VOICE=false` sul service api dal 2026-07-21,
+   log di conferma `voice provider initialized provider="elevenlabs-sip"`.
+
+7. ⚠️ **Ogni chiamata deve passare `internalCallId` fra le `dynamic_variables`.**
+   ElevenLabs valida a inizio conversazione che *tutte* le variabili citate dai tool
+   abbiano un valore: se ne manca una la conversazione muore subito con
+   `termination_reason: "Conversation initialization failed"`, senza mai invocare
+   l'LLM. I `dynamic_variable_placeholders` dell'agent **non bastano** per i tool.
+   Vale anche per il futuro inbound. Si riproduce senza telefonare con
+   `POST /v1/convai/agents/{id}/simulate-conversation`, che elenca le variabili
+   mancanti.
+
+8. ⏱️ `POST /internal/calls/start` resta **appeso finché la chiamata non è risposta**
+   (~39 s misurati): l'API ElevenLabs è sincrona. Nessun timeout lato nostro, ma
+   tenerlo presente se un giorno si mette un proxy o un timeout HTTP davanti.
 
 ### Priorità 2 — login dashboard e calendario
 
