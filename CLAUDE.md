@@ -38,10 +38,32 @@ cliente: **Giuseppe Luzzi**). Sviluppato per conto di **Altalogik** (offerta N. 
 
 ## Mappa preventivo → codice
 
-Il preventivo (Offerta N. 154) chiede **12 cose**, tutte implementate:
-voce clonata, script multi-tipo, lettura referente CSV, KB obiezioni,
-Google Calendar, warm transfer, recall automatica, trascrizione+summary,
-cybersecurity, codice proprietario, dashboard brandizzata, modulo bollette+solleciti.
+Il preventivo (Offerta N. 154) chiede **12 cose**. Audit del 2026-07-21 (non fidarti
+del vecchio "tutte implementate": era falso).
+
+**OK**: script multi-tipo, referente da CSV, KB obiezioni, trascrizione+summary,
+dashboard, voce clonata (configurata sull'agent ElevenLabs — nota: `ELEVENLABS_VOICE_ID`
+esiste in env ma **non è letta da nessuna riga di codice**, la voce vive solo in console).
+
+**Sistemate il 2026-07-21** (commit `fix(voice): payload post-call…`, 19/19 test E2E
+verdi contro produzione):
+- Il webhook post-call arriva **incapsulato in `{type, event_timestamp, data}`** e
+  `conversation_initiation_client_data` è **fratello di `metadata`, non figlio**. Il
+  codice leggeva `payload.metadata.conversation_initiation_client_data`: sempre
+  `undefined` → **400 su ogni post-call**. Zero trascrizioni, zero riepiloghi, zero
+  appuntamenti. Si sarebbe visto solo alla prima chiamata vera.
+- Il ciclo di vita non si chiudeva mai: nessuna riga scriveva `status`/`endedAt`/
+  `durationSec`, quindi lo stato restava `DIALING` per sempre → la re-call non
+  partiva mai, `batch-dial` saltava i contatti come "già in corso" (**rilanciare
+  una lista non richiamava nessuno**) e la dashboard mostrava sempre `—`.
+- `book_appointment` era un no-op: l'appuntamento lo creava solo il riepilogo di
+  Claude, quindi senza `ANTHROPIC_API_KEY` non nasceva mai. Ora lo crea il tool dai
+  parametri confermati a voce (upsert su `callId`, niente duplicati).
+
+**Ancora aperte** (vedi "Cosa MANCA"): trasferimento a operatore che *squilla davvero*
+(serve il system tool `transfer_to_number`), Google Calendar (mancano le credenziali),
+`costCents` mai popolato (ElevenLabs dà **crediti**, non centesimi: serve decidere il
+cambio o rinominare il campo), RBAC non applicato alle pagine di lettura.
 
 Cose **non nel preventivo** che restano fuori scope (è OK così):
 - Comparatore tariffario bollette (stub `SAVINGS_AVAILABLE` pronto, ma manca fonte dati)
@@ -167,11 +189,28 @@ luzzi/
 
 ## Cosa MANCA per andare in produzione "vera"
 
-Il sistema gira ora in **mock mode** (FORCE_MOCK_VOICE=true). Tutto il codice è
-collegato e **nessuna modifica al codice è richiesta**. L'inbound è già attivo; per
-l'outbound il blocco **non è tecnico né di credenziali**: manca l'abilitazione del
-servizio Voice OUT sull'account DIDWW, che va richiesta a mano dal pannello (vedi
-Priorità 1).
+Il sistema gira ora in **mock mode** (FORCE_MOCK_VOICE=true). L'inbound è
+volutamente muto (fuori preventivo). Per l'outbound manca **solo** il trunk Voice
+OUT su DIDWW (vedi Priorità 1): l'agent, la voce clonata, i 4 tool, il post-call
+firmato e il ciclo di vita della chiamata sono verificati end-to-end contro
+produzione (19/19).
+
+**Credenziali di terzi ancora da procurare** — senza queste tre cose alcuni
+deliverable restano a metà, e nessuna è un problema di codice:
+- `ANTHROPIC_API_KEY` (service **api**): senza, niente riepilogo strutturato né
+  `outcome`. C'è un fallback che salva il riepilogo testuale di ElevenLabs, ma
+  l'esito classificato serve alla dashboard e alle metriche.
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (service **dashboard** + **worker**):
+  senza, l'`Appointment` viene creato in DB ma il job calendario fa **skip
+  silenzioso** e l'evento su Google Calendar non nasce mai. Deliverable a
+  preventivo: da chiudere prima della consegna.
+- `RESEND_API_KEY` + `RESEND_FROM_EMAIL` (service **worker**): senza, i solleciti
+  bollette non partono.
+
+⚠️ **RPO prima del go-live**: `RPO_ENABLED` è false, quindi gira il mock che tratta
+ogni numero come chiamabile. Il gate fail-closed in `batch-dial.ts` esiste ma è
+inefficace così. Accendere l'outbound reale senza RPO è una violazione del DPR
+178/2010, non un dettaglio tecnico.
 
 ### Priorità 1 — voice agent funzionante (DIDWW SIP + ElevenLabs)
 
@@ -205,13 +244,25 @@ Se un giorno servisse riaccenderlo, il trunk è già pronto e basta riassegnare 
 
 **L'OUTBOUND è BLOCCATO** — ed è il core del prodotto (chiamate referral in uscita):
 
-1. 🟡 **Accesso Voice OUT DIDWW: RICHIESTO il 2026-07-16, in attesa di risposta via
-   mail** (dichiarata entro 48h lavorative). `GET/POST /v3/voice_out_trunks` risponde
-   **403 "Access for Customer is Denied"** finché non approvano. Si richiede **solo
-   dal pannello** (Voice > Outbound Trunks > **Get Access**), *non esiste API*.
-   **È una tantum PER ACCOUNT, non per cliente**: una volta approvato, il 403 sparisce
-   e i trunk in uscita dei clienti futuri si creano via API senza altre approvazioni.
-   (Per il primo trunk la decisione è: lo crea Matteo a mano dal pannello.)
+1. 🟡 **Accesso Voice OUT DIDWW: sono DUE abilitazioni distinte, non una.**
+   - **(a) Servizio outbound** — pannello, Voice > Outbound Trunks > **Get Access**.
+     Ottenuta il 2026-07-21. Da qui si creano i trunk **dal pannello**.
+   - **(b) Gestione dei trunk via API** — **NON è inclusa in (a)** e non si richiede
+     dal pannello: si chiede scrivendo a **sales@didww.com**. Testuale dalla doc
+     (`doc.didww.com/api3/2026-04-16/inventory-resources/voice-out-trunks/`):
+     *"Voice out trunk management via API is not enabled by default."*
+     Finché manca, `GET`/`POST /v3/voice_out_trunks` rispondono **403 "Access for
+     Customer is Denied"** anche con il servizio attivo e il pannello funzionante.
+     Verificato il 2026-07-21: non è la chiave (`/balance`, `/dids` → 200 con la
+     stessa) e non è la versione API (403 su tutte le `Api-Version` provate).
+   Entrambe sono **una tantum PER ACCOUNT, non per cliente**.
+
+   Creato il trunk, servono due cose dal pannello: l'**Address** (FQDN di
+   terminazione, es. `fra.eu.out.didww.com`, TCP o TLS) e le **credenziali digest**
+   (icona chiave sulla riga del trunk). Poi `PATCH` del phone number ElevenLabs.
+   Prova che è l'unico blocco rimasto: `POST /v1/convai/sip-trunk/outbound-call` →
+   400 *"SIP trunk configuration is incorrect for the number +390497988827"*,
+   perché il numero ha `supports_outbound: false` / `outbound_trunk: null`.
 
 2. Quando è abilitato: creare il *Voice OUT trunk* (auth `credentials_and_ip`,
    `allowed_sip_ips: ["0.0.0.0/0"]` perché ElevenLabs non pubblica IP statici fuori
@@ -345,18 +396,21 @@ Se un giorno servisse riaccenderlo, il trunk è già pronto e basta riassegnare 
   Se serve, scegliere fonte dati (manuale curata o API tipo Confronta Bollette).
 - **Endpoint GDPR**: `/api/account/export` e `/api/account/delete`. Non nel preventivo.
 
-## Login: credenziali hardcoded
+## Login: credenziali via env var
 
 Provider Auth.js: **Credentials** (vedi `apps/dashboard/auth.ts`).
 
-**Credenziali attuali** (costanti in cima a `auth.ts`):
+La password **non è più nel sorgente** (2026-07-21): stava in chiaro in `auth.ts` e
+quindi resta per sempre nella storia di git. Ora si legge da env var sul service
+`dashboard`, con confronto a tempo costante e fail-closed (senza `ADMIN_PASSWORD`
+in produzione nessuno entra, invece di ripiegare su un default noto):
 ```
-ADMIN_EMAIL    = 'admin@lgt.it'
-ADMIN_PASSWORD = 'lgt2026'
-ADMIN_NAME     = 'Amministratore LGT'
+ADMIN_EMAIL     (default 'admin@lgt.it')
+ADMIN_PASSWORD  ← obbligatoria, impostata su Railway
+ADMIN_NAME      (default 'Amministratore LGT')
 ```
-
-Per cambiarle: edita i valori in `auth.ts`, commit, push, `railway up --service dashboard`.
+Per cambiarla: `railway variables --service dashboard --set "ADMIN_PASSWORD=…"`.
+Nessun redeploy del codice necessario. La vecchia `lgt2026` non funziona più.
 
 **Note tecniche**:
 - Session strategy = `jwt` (obbligatoria con Credentials provider, vedi Auth.js docs).
