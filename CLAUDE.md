@@ -570,7 +570,7 @@ railway open
 railway service postgres && railway connect
 
 # Oppure URL pubblico (vedi var DATABASE_PUBLIC_URL su service postgres)
-psql "postgresql://postgres:WMCC...@turntable.proxy.rlwy.net:21766/railway"
+psql "$DATABASE_URL"
 ```
 
 ## Workflow per Claude futuri
